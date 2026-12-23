@@ -1771,7 +1771,7 @@ priv fn bs_sync_host_lighting_cfg(mut st: gpu.ShaderHostState) needs { marrow.Ho
 
 // ---------------------------------------------------------------------------
 // SDK v2 stateful lifecycle helpers and 0-argument hook entrypoints
-// Matching `mods/bloodstream/marrow.blood` (`caps: [.Render, .WorldRead, .Input, .Hud]`,
+// Matching `marrow.blood` (`caps: [.Render, .WorldRead, .Input, .Hud]`,
 // `hooks: [.Init, .Shutdown, .Resize, .FrameBegin, .WorldShadow, .WorldGbuffer, .WorldPost, .Hud2d, .ClientTick, .ConfigReload]`).
 // ---------------------------------------------------------------------------
 
@@ -2652,7 +2652,7 @@ pub fn on_autoscan_shaderpacks_v2() -> u32 needs { marrow.Core, std.sys.Fs } {
 // (no `.WorldWrite` / `marrow.Save` needed). `on_init` allocates lazily, the per-frame and
 // per-tick hooks fail closed when unset, and `on_shutdown` drops the box and stores `0`.
 
-/// Standalone 0-argument `.Init` entrypoint matching `mods/bloodstream/marrow.blood`.
+/// Standalone 0-argument `.Init` entrypoint matching `marrow.blood`.
 /// Lazily allocates and anchors a `std.hot` `BloodstreamV2State` box in `marrow.Core`.
 pub fn on_init() needs { marrow.Core } {
     let h: u64 = bs_v2_ensure_live_handle()
@@ -2661,7 +2661,7 @@ pub fn on_init() needs { marrow.Core } {
     }
 }
 
-/// Standalone 0-argument `.Shutdown` entrypoint matching `mods/bloodstream/marrow.blood`.
+/// Standalone 0-argument `.Shutdown` entrypoint matching `marrow.blood`.
 /// Runs `shutdown_v2_box`, drops the anchored `std.hot` box, and clears the handle to `0`.
 pub fn on_shutdown() needs { marrow.Core } {
     let h: u64 = marrow.Core.state_handle_get()
@@ -2673,22 +2673,22 @@ pub fn on_shutdown() needs { marrow.Core } {
     marrow.Core.state_handle_set(0u64)
 }
 
-/// Standalone 0-argument `.Resize` entrypoint matching `mods/bloodstream/marrow.blood`.
+/// Standalone 0-argument `.Resize` entrypoint matching `marrow.blood`.
 pub fn on_resize() needs { marrow.Core, marrow.UiV2 } {
     let _: bool = resize_v2_box(marrow.Core.state_handle_get())
 }
 
-/// Standalone 0-argument `.FrameBegin` entrypoint matching `mods/bloodstream/marrow.blood`.
+/// Standalone 0-argument `.FrameBegin` entrypoint matching `marrow.blood`.
 pub fn on_frame_begin() needs { marrow.Core, marrow.Input } {
     let _: bool = frame_begin_v2_box(marrow.Core.state_handle_get())
 }
 
-/// Standalone 0-argument `.WorldShadow` entrypoint matching `mods/bloodstream/marrow.blood`.
+/// Standalone 0-argument `.WorldShadow` entrypoint matching `marrow.blood`.
 pub fn on_world_shadow() needs { marrow.Core } {
     let _: bool = world_shadow_v2_box(marrow.Core.state_handle_get())
 }
 
-/// Standalone 0-argument `.WorldGbuffer` entrypoint matching `mods/bloodstream/marrow.blood`.
+/// Standalone 0-argument `.WorldGbuffer` entrypoint matching `marrow.blood`.
 pub fn on_world_gbuffer() needs { marrow.Core } {
     let _: bool = world_gbuffer_v2_box(marrow.Core.state_handle_get())
 }
@@ -2698,25 +2698,25 @@ pub fn on_world_post_v2() -> u64 needs { marrow.Core } {
     world_post_v2_box(marrow.Core.state_handle_get())
 }
 
-/// Canonical 0-argument `.WorldPost` entrypoint matching `mods/bloodstream/marrow.blood`,
+/// Canonical 0-argument `.WorldPost` entrypoint matching `marrow.blood`,
 /// forwarding to `on_world_post_v2`.
 pub fn on_world_post() -> u64 needs { marrow.Core } {
     on_world_post_v2()
 }
 
-/// Standalone 0-argument `.Hud2d` entrypoint matching `mods/bloodstream/marrow.blood`.
+/// Standalone 0-argument `.Hud2d` entrypoint matching `marrow.blood`.
 /// Renders the integer-grid Bloodstream status plate when the anchored drawer is open
 /// and cached `hud_hidden` (updated by `on_init` and `on_config_reload`) is `false`.
 pub fn on_hud_2d() needs { marrow.Core, marrow.UiV2, marrow.Input } {
     let _: bool = hud_2d_v2_box(marrow.Core.state_handle_get())
 }
 
-/// Standalone 0-argument `.ClientTick` entrypoint matching `mods/bloodstream/marrow.blood`.
+/// Standalone 0-argument `.ClientTick` entrypoint matching `marrow.blood`.
 pub fn on_client_tick() -> u64 needs { marrow.Core, marrow.Input } {
     client_tick_v2_box(marrow.Core.state_handle_get())
 }
 
-/// Standalone 0-argument `.ConfigReload` entrypoint matching `mods/bloodstream/marrow.blood`.
+/// Standalone 0-argument `.ConfigReload` entrypoint matching `marrow.blood`.
 /// Reloads `bloodstream.zip_pack`, `bloodstream.gbuffers_enabled`, `bloodstream.pack`, and
 /// `hud.hidden` against the anchored `std.hot` box (fails closed when unset).
 pub fn on_config_reload() needs { marrow.Core } {

@@ -1,16 +1,18 @@
-# Third-Party Notices: `marrow/mods/bloodstream`
+# Third-Party Notices: Bloodstream
 
-**Bloodstream** (`mods/bloodstream`) is a first-party Marrow shader mod
-licensed under the repository `MIT` license.
+**Bloodstream** is a first-party Marrow shader mod licensed under the `MIT`
+license in [`LICENSE`](LICENSE).
 
 ## Disclaimer on Built-In Grading Presets
 
-Bloodstream currently ships `31` built-in entries in
-`mods/bloodstream/presets.blood`: `0` (`Off`) plus `30` named grading presets.
+Bloodstream offers `31` built-in entries: `0` (`Off`) plus `30` named grading
+presets. Presets and shaders are part of Marrow, in
+`packages/engine/gpu/shader_presets.blood` and
+`packages/engine/gpu/shader_tier_a.blood`.
 
 - **Original approximations:** All `30` built-in presets are original Marrow
   `28`-float LDR post-process approximations (`PackParams`) driving Marrow's
-  own `#version 330 core` fullscreen shaders (`mods/bloodstream/shaders.blood`),
+  own `#version 330 core` fullscreen shaders,
   inspired by the color palette and atmosphere of the named community
   shaderpacks.
 - **Zero upstream code or assets:** These presets contain **zero** source
@@ -25,7 +27,7 @@ Bloodstream currently ships `31` built-in entries in
   trademarks belong to their respective owners and are used solely to identify
   the visual style that inspired each grading preset.
 
-## Referenced Community Shaderpack Names (`mods/bloodstream/presets.blood`)
+## Referenced Community Shaderpack Names
 
 | Index | Preset Name | Slug |
 |---:|---|---|
