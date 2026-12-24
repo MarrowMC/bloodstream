@@ -10,7 +10,7 @@ How Bloodstream v2 splits responsibilities with Marrow on Minecraft 26.4.1 (SDK 
 
 ## In this mod
 
-- `marrow.blood`: declares `id: "bloodstream"`, `version: "0.0.2"`, `sdk: "^0.3.1"`, `mc: ["26.4.1"]`, `caps: [.Render, .WorldRead, .Input, .Hud, .Save]`, and the eight wired client/lifecycle hooks.
+- `marrow.blood`: declares `id: "bloodstream"`, `version: "0.0.3"`, `sdk: "^0.3.1"`, `mc: ["26.4.1"]`, `caps: [.Render, .Input, .Hud, .Save]`, and the eight wired client/lifecycle hooks.
 - `state.blood`: self-contained `BloodstreamModState`, catalog metadata, parsers (`looks_list`, `zips_list`, 17-field `gpu_stats`), deterministic formatters, and `marrow.Save` config sync.
 - `widgets.blood`: integer-snapped, zero-radius neutral deepslate pixel-art primitives built directly on `marrow.Ui` (notched beveled panels, recessed wells, fused stone tabs, beveled buttons, `[ON]`/`[OFF]` toggles, notched sliders, pixel scrollbars, and Jade-style HUD plates).
 - `drawer.blood`: right-docked `228 px` unpaused `B` drawer (`Packs`, `Tune`, `FX`, `Photo`, `Perf`), 120 ms hover-dwell live preview, split-screen labels and draggable divider, corner profiler HUD, and quick-cycle toast.
