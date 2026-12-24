@@ -421,7 +421,7 @@ priv fn bs_v2_hook_budget_client_tick() -> u64 needs { marrow.Core, marrow.Input
     on_client_tick()
 }
 
-priv fn assert_v2_box_fail_closed(handle: u64) needs { marrow.Core, marrow.UiV2, marrow.Input } {
+priv fn assert_v2_box_fail_closed(handle: u64) needs { marrow.Core, marrow.Ui, marrow.Input } {
     assert_snapshot_empty(live_box_snapshot(handle))
     assert !init_v2_box(handle)
     assert !config_reload_v2_box(handle)
@@ -469,7 +469,7 @@ test "v2_box lifecycle, drawer edge toggle, hud surfaces, isolation, and reset" 
     assert s0.last_view_w == 0u32 && s0.last_view_h == 0u32
     assert s0.last_tick == 0u64 && s0.frame_count == 0u64 && s0.world_posts == 0u64
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert init_v2_box(h)
         let s_init: BloodstreamLiveSnapshot = live_box_snapshot(h)
         assert s_init.present && s_init.initialized && s_init.last_tick == 42u64 && !s_init.drawer_open
@@ -590,7 +590,7 @@ test "v2_box zero, invalid, busy, and dropped handles fail closed without leaks"
     let sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
     defer marrow.sim_close(move sim)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         // Zero and bogus handles fail closed without panicking.
         assert_v2_box_fail_closed(0u64)
         assert_v2_box_fail_closed(0x00000000deadbeefu64)
@@ -639,7 +639,7 @@ test "v2 zero-arg entrypoints persist via Core.state_handle, toggle drawer, and 
         s.viewport_h = 720i32
     })
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         // Before on_init, handle is 0 and all non-init zero-arg hooks fail closed without allocating.
         assert marrow.Core.state_handle_get() == 0u64
         assert_snapshot_empty(live_state_snapshot())
@@ -752,7 +752,7 @@ test "v2 zero-arg entrypoints persist via Core.state_handle, toggle drawer, and 
     }
 }
 
-test "v2 zero-arg entrypoints isolate anchored state across distinct SimHostV2 mod slots" {
+test "v2 zero-arg entrypoints isolate anchored state across distinct SimHost mod slots" {
     let sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
     defer marrow.sim_close(move sim)
 
@@ -763,7 +763,7 @@ test "v2 zero-arg entrypoints isolate anchored state across distinct SimHostV2 m
 
     // Initialize and advance slot 1 (2 frames, 1 world post, drawer open).
     marrow.sim_set_active_mod_slot(sim, 1u16)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         on_frame_begin()
         on_frame_begin()
@@ -772,13 +772,13 @@ test "v2 zero-arg entrypoints isolate anchored state across distinct SimHostV2 m
         assert on_client_tick() == 10u64
         assert live_state_snapshot().drawer_open
     }
-    let h1: u64 = provide { marrow.SimHostV2(sim) } { marrow.Core.state_handle_get() }
+    let h1: u64 = provide { marrow.SimHost(sim) } { marrow.Core.state_handle_get() }
     assert h1 != 0u64
 
     // Slot 2 starts empty, gets its own distinct handle, and tracks independent counters.
     marrow.sim_set_key(sim, marrow.KEY_B, false)
     marrow.sim_set_active_mod_slot(sim, 2u16)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.Core.state_handle_get() == 0u64
         assert_snapshot_empty(live_state_snapshot())
         on_init()
@@ -788,12 +788,12 @@ test "v2 zero-arg entrypoints isolate anchored state across distinct SimHostV2 m
         let s2: BloodstreamLiveSnapshot = live_state_snapshot()
         assert s2.present && s2.initialized && s2.frame_count == 0u64 && s2.world_posts == 3u64 && !s2.drawer_open
     }
-    let h2: u64 = provide { marrow.SimHostV2(sim) } { marrow.Core.state_handle_get() }
+    let h2: u64 = provide { marrow.SimHost(sim) } { marrow.Core.state_handle_get() }
     assert h2 != 0u64 && h2 != h1
 
     // Switching back to slot 1 preserves its state; shutting down slot 1 leaves slot 2 intact.
     marrow.sim_set_active_mod_slot(sim, 1u16)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.Core.state_handle_get() == h1
         let s1: BloodstreamLiveSnapshot = live_state_snapshot()
         assert s1.frame_count == 2u64 && s1.world_posts == 1u64 && s1.drawer_open
@@ -803,7 +803,7 @@ test "v2 zero-arg entrypoints isolate anchored state across distinct SimHostV2 m
     }
 
     marrow.sim_set_active_mod_slot(sim, 2u16)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         assert marrow.Core.state_handle_get() == h2
         let s2_after: BloodstreamLiveSnapshot = live_state_snapshot()
         assert s2_after.present && s2_after.initialized && s2_after.world_posts == 3u64 && !s2_after.drawer_open
@@ -824,7 +824,7 @@ test "v2 zero-arg lifecycle handles corrupt, foreign, and busy state handles saf
     }
     assert foreign_h != 0u64
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         // Corrupt handle is replaced cleanly by on_init.
         marrow.Core.state_handle_set(0x00000000deadbeefu64)
         on_init()
@@ -866,7 +866,7 @@ test "v2 initial pack config via Core.cfg_get_str and autoscan status with activ
 
     // 1. Built-in pack config parsing, clamping, and invalid-value safety.
     sim_v2_set_cfg(sim, "pack", "4")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         let st4: BloodstreamV2Status = live_state_status()
         assert st4.present && st4.initialized && st4.active_pack == 4u32
@@ -876,14 +876,14 @@ test "v2 initial pack config via Core.cfg_get_str and autoscan status with activ
     }
 
     sim_v2_set_cfg(sim, "pack", "999")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         assert live_state_snapshot().active_pack == gpu.PACK_COUNT - 1u32
         on_shutdown()
     }
 
     sim_v2_set_cfg(sim, "pack", "not_a_number")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         assert live_state_snapshot().active_pack == 0u32
         on_shutdown()
@@ -892,7 +892,7 @@ test "v2 initial pack config via Core.cfg_get_str and autoscan status with activ
     // Unsafe bloodstream.zip_pack containing a control byte is ignored and falls back to pack.
     sim_v2_set_cfg(sim, "pack", "3")
     sim_v2_set_cfg(sim, "bloodstream.zip_pack", "bad\npack.zip")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         let st_fb: BloodstreamV2Status = live_state_status()
         assert st_fb.active_pack == 3u32 && st_fb.pending_zip_pack_id.is_empty()
@@ -906,7 +906,7 @@ test "v2 initial pack config via Core.cfg_get_str and autoscan status with activ
     sim_v2_set_cfg(sim, "bloodstream.zip_pack", "AlphaPack.zip")
     sim_v2_set_cfg(sim, "game_dir", "mc_game")
 
-    provide { marrow.SimHostV2(sim), std.sys.MemFs() } {
+    provide { marrow.SimHost(sim), std.sys.MemFs() } {
         assert on_autoscan_shaderpacks_v2() == 0u32
         assert autoscan_shaderpacks_v2_box(0u64, "mc_game") == 0u32
 
@@ -1525,7 +1525,7 @@ test "drawer pins ZIP packs right below Off, resets scroll on open, and uses Pop
         // hud_2d_v2 draws onto UiLayer.Popover and restores UiLayer.Base.
         let v2: BloodstreamV2State = BloodstreamV2State.new()
         v2.bs.drawer_open = true
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             hud_2d_v2(mut v2)
         }
         let v2_layer_ok: bool = std.sync.Shared.with_mutex<marrow.SimState, bool>(sim, |mut s: marrow.SimState| -> bool {
@@ -1772,7 +1772,7 @@ test "gbuffers_enabled live toggle and v2 initial config update pass_rt and wire
     let sim_v2: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
     defer marrow.sim_close(move sim_v2)
     let v2: BloodstreamV2State = BloodstreamV2State.new()
-    provide { marrow.SimHostV2(sim_v2) } {
+    provide { marrow.SimHost(sim_v2) } {
         init_v2(mut v2)
         assert !v2.bs.pass_rt.gbuffers_enabled && !v2.bs.dirty_config
         sim_v2_set_cfg(sim_v2, "bloodstream.gbuffers_enabled", "1")
@@ -1884,7 +1884,7 @@ test "idle off tick, on_hud_ui, and on_world_post execute with zero heap allocat
 test "world_shadow and world_gbuffer hooks mark geometry only for an active ready pack and world_post resets them" {
     let sim_v2: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
     defer marrow.sim_close(move sim_v2)
-    provide { marrow.SimHostV2(sim_v2) } {
+    provide { marrow.SimHost(sim_v2) } {
         on_world_shadow()
         on_world_gbuffer()
         let v2: BloodstreamV2State = BloodstreamV2State.new()
@@ -1910,7 +1910,7 @@ test "runtime bloodstream.gbuffers_enabled toggle in SDK v2 client_tick_v2 and h
         s.frame = 1u64
         s.dt = 0.016f32
     })
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let v2: BloodstreamV2State = BloodstreamV2State.new()
         // Empty runtime config preserves marrow.bcfg value decoded beforehand.
         gpu.decode_config(mut v2.bs, "bloodstream.gbuffers_enabled=true\n")
@@ -1973,7 +1973,7 @@ priv fn zero_alloc_suppressed_bs_host_hud(
 @budget(max_heap_allocs: 0)
 priv fn zero_alloc_suppressed_bs_v2_hud(
     mut st: BloodstreamV2State,
-) needs { marrow.Core, marrow.UiV2, marrow.Input } {
+) needs { marrow.Core, marrow.Ui, marrow.Input } {
     hud_2d_v2(mut st)
     on_hud_2d()
 }
@@ -1991,7 +1991,7 @@ test "hud.hidden hides legacy and v2 drawer with zero draws and zero heap alloca
     let v2: BloodstreamV2State = BloodstreamV2State.new()
     v2.bs.drawer_open = true
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_init()
         marrow.sim_set_key(sim, marrow.KEY_B, true)
         let _ = on_client_tick()
@@ -2019,7 +2019,7 @@ test "hud.hidden hides legacy and v2 drawer with zero draws and zero heap alloca
         assert st.drawer_open && ctx.nodes.len() == 0u64 && ctx.inst_count_48 == 0u32
         assert ui.exclusions(ctx).count == 0u32 && ctx.popover_rects.len() == 0u64
 
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             config_reload_v2(mut v2)
             on_config_reload()
             zero_alloc_suppressed_bs_v2_hud(mut v2)
@@ -2052,7 +2052,7 @@ test "hud.hidden hides legacy and v2 drawer with zero draws and zero heap alloca
             sh_on_hud_ui(mut st, mut ctx)
         }
         assert ctx.nodes.len() > 0u64 && ui.exclusions(ctx).count == 1u32
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             on_config_reload()
             on_hud_2d()
         }
@@ -2066,7 +2066,7 @@ test "hud.hidden hides legacy and v2 drawer with zero draws and zero heap alloca
         fi += 1u64
     }
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         on_shutdown()
     }
     assert gpu.pack_name(7u32) == "MakeUp - Ultra Fast"
@@ -2396,7 +2396,7 @@ test "on_config_reload updates zip_pack, gbuffers_enabled, pack, and hud.hidden 
     let makeup_id: str = gpu.normalize_pack_slug("MakeUp-UltraFast.zip")
     sim_v2_set_cfg(sim, "game_dir", "cfg_mc")
 
-    provide { marrow.SimHostV2(sim), std.sys.MemFs() } {
+    provide { marrow.SimHost(sim), std.sys.MemFs() } {
         // Fails closed before on_init without allocating a state box or logging.
         on_config_reload()
         assert marrow.Core.state_handle_get() == 0u64
@@ -2586,7 +2586,7 @@ test "on_config_reload updates zip_pack, gbuffers_enabled, pack, and hud.hidden 
     sim_v2_set_cfg(sim2, HUD_HIDDEN_CFG_KEY, "TRUE")
     let v2: BloodstreamV2State = BloodstreamV2State.new()
     gpu.decode_config(mut v2.bs, "gbuffers_enabled=true\n")
-    provide { marrow.SimHostV2(sim2) } {
+    provide { marrow.SimHost(sim2) } {
         init_v2(mut v2)
         assert v2.hud_hidden && v2.bs.pass_rt.gbuffers_enabled
         let _ = sim_v2_take_log_msgs(sim2)
@@ -2699,7 +2699,7 @@ test "bs_sync_host_shader_tick syncs host config and rescans without toggling dr
         marrow.sim_tap_key(sim, marrow.KEY_B)
         bs_sync_host_shader_tick(mut st)
         assert !st.drawer_open && st.active_pack == 4u32 && st.committed_pack == 4u32
-        assert marrow.Host.cfg("bloodstream.source_kind", "") == "builtin_ldr_preset"
+        assert marrow.Core.cfg_get_str("bloodstream.source_kind", "") == "builtin_ldr_preset"
 
         sim_v2_set_cfg(sim, "bloodstream.pack", "999")
         bs_sync_host_shader_tick(mut st)
@@ -2712,7 +2712,7 @@ test "bs_sync_host_shader_tick syncs host config and rescans without toggling dr
         sim_v2_set_cfg(sim, "bloodstream.pack", "0")
         bs_sync_host_shader_tick(mut st)
         assert st.active_pack == 0u32
-        assert marrow.Host.cfg("bloodstream.source_kind", "") == "off"
+        assert marrow.Core.cfg_get_str("bloodstream.source_kind", "") == "off"
 
         // bloodstream.gbuffers_enabled toggles cleanly without toggling drawer_open.
         sim_v2_set_cfg(sim, "bloodstream.gbuffers_enabled", "true")
@@ -2736,7 +2736,7 @@ test "bs_sync_host_shader_tick syncs host config and rescans without toggling dr
         assert st.pending_zip_pack_id == "Bliss_v2.0.4.zip"
         assert gpu.has_pending_shaderpacks_scan(st)
         assert st.zip_options.profile == "HIGH"
-        assert marrow.Host.cfg("bloodstream.source_kind", "") == "external_zip_pack"
+        assert marrow.Core.cfg_get_str("bloodstream.source_kind", "") == "external_zip_pack"
 
         let _: u64 = sh_legacy_on_world_post(mut st, mut g, frame, 0u32, 0u32, 0u32)
         bs_sync_host_shader_tick(mut st)
@@ -2767,7 +2767,7 @@ test "bs_sync_host_shader_tick syncs host config and rescans without toggling dr
         assert st.active_zip_pack.is_none()
         assert st.pending_zip_pack_id.is_empty()
         assert st.active_pack == 3u32 && st.committed_pack == 3u32
-        assert marrow.Host.cfg("bloodstream.source_kind", "") == "builtin_ldr_preset"
+        assert marrow.Core.cfg_get_str("bloodstream.source_kind", "") == "builtin_ldr_preset"
 
         gpu.destroy(mut st)
     }
@@ -2785,7 +2785,7 @@ test "on_hud_2d and hud_2d_v2 read cached hud_hidden without polling cfg_get_str
     let long_false: str = "0                                                                        "
     sim_v2_set_cfg(sim, HUD_HIDDEN_CFG_KEY, long_true)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let local_v2: BloodstreamV2State = BloodstreamV2State.new()
         init_v2(mut local_v2)
         local_v2.bs.drawer_open = true
@@ -3179,7 +3179,7 @@ test "raw zip validation rejects controls before trim in both config syncs" {
     assert gpu.register_zip_pack(mut v2.bs, "A", "shaderpacks/a.zip", raw_zip.view_of(), 0i32, "", no_ov.view_of()) == .Ok(0u32)
     assert gpu.register_zip_pack(mut v2.bs, "B", "shaderpacks/b.zip", raw_zip.view_of(), 0i32, "", no_ov.view_of()) == .Ok(1u32)
 
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         sim_v2_set_cfg(sim, "bloodstream.pack", "3")
         sim_v2_set_cfg(sim, "bloodstream.zip_pack", "a")
         init_v2(mut v2)
@@ -3504,7 +3504,7 @@ test "a resize resets the frame gate of a ready pack" {
             s.viewport_w = 640i32
             s.viewport_h = 360i32
         })
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             resize_v2(mut v2)
         }
         assert !gpu.pr_gate_read(v2.bs.pass_rt.stage_gate_handle).deferred_done
@@ -3629,7 +3629,7 @@ test "a resize keeps the pending MSFU packet so world post replays it" {
         v2.bs = move st
         v2.last_view_w = 320u32
         v2.last_view_h = 180u32
-        provide { marrow.SimHostV2(sim) } {
+        provide { marrow.SimHost(sim) } {
             resize_v2(mut v2)
         }
         assert gpu.bs_has_pending_msfu(v2.bs) && !v2.bs.pass_rt.msfu_pending
@@ -3766,7 +3766,7 @@ test "sh_on_tick_guarded gates KEY_B and host_drawer suppresses the v2 plate" {
         s.viewport_h = 720i32
     })
     sim_v2_set_cfg(sim_v2, HOST_DRAWER_CFG_KEY, "1")
-    provide { marrow.SimHostV2(sim_v2) } {
+    provide { marrow.SimHost(sim_v2) } {
         let v2_direct: BloodstreamV2State = BloodstreamV2State.new()
         v2_direct.bs.drawer_open = true
         hud_2d_v2(mut v2_direct)
@@ -3808,7 +3808,7 @@ test "v2 config does not reload a pack that already failed" {
     defer marrow.sim_close(move sim)
     let st: gpu.ShaderHostState = gpu.ShaderHostState.new()
     gpu.bs_record_failed_zip_query(mut st, "shaderpacks/broken.zip")
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         sim_v2_set_cfg(sim, "bloodstream.zip_pack", "shaderpacks/broken.zip")
         bs_v2_apply_config(mut st)
         assert st.pending_zip_pack_id.is_empty()
@@ -3822,7 +3822,7 @@ test "v2 config clamps a preset index past the last one" {
     let sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
     defer marrow.sim_close(move sim)
     let st: gpu.ShaderHostState = gpu.ShaderHostState.new()
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         sim_v2_set_cfg(sim, "bloodstream.pack", "31")
         bs_v2_apply_config(mut st)
     }
@@ -3835,7 +3835,7 @@ test "the host drawer closes the mod drawer and drops its preview" {
     let st: BloodstreamV2State = BloodstreamV2State.new()
     st.bs.drawer_open = true
     gpu.select_pack_logical(mut st.bs, 4u32, false, true)
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         sim_v2_set_cfg(sim, HOST_DRAWER_CFG_KEY, "true")
         let _: u64 = client_tick_v2(mut st)
     }
@@ -3850,7 +3850,7 @@ test "a preset transition advances once per tick across the tick and world hooks
         s.dt = 0.05f32
     })
     let st: BloodstreamV2State = BloodstreamV2State.new()
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         gpu.select_pack_logical(mut st.bs, 2u32, true, false)
         marrow.sim_advance_frame(sim)
         let _: u64 = client_tick_v2(mut st)

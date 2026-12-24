@@ -311,7 +311,7 @@ test "host config zip_pack activates a pack on world post and quarantines a corr
         // Activate via host config `bloodstream.zip_pack` synced in on_tick -> on_world_post.
         let st_host: gpu.ShaderHostState = gpu.ShaderHostState.new()
         provide { marrow.SimHost(sim) } {
-            marrow.Host.set_cfg("bloodstream.zip_pack", pack_path)
+            marrow.Save.cfg_set("bloodstream.zip_pack", pack_path)
             sh_on_tick(mut st_host)
         }
         let _ = sh_legacy_on_world_post(mut st_host, mut g, frame, 15u32, 900u32, 901u32)
@@ -319,7 +319,7 @@ test "host config zip_pack activates a pack on world post and quarantines a corr
 
         // Corrupt zip path via config quarantines cleanly back to Off.
         provide { marrow.SimHost(sim) } {
-            marrow.Host.set_cfg("bloodstream.zip_pack", bad_path)
+            marrow.Save.cfg_set("bloodstream.zip_pack", bad_path)
             sh_on_tick(mut st_host)
         }
         let _ = sh_legacy_on_world_post(mut st_host, mut g, frame, 15u32, 900u32, 901u32)
@@ -341,7 +341,7 @@ test "bloodstream SDK v2 stateful lifecycle helpers and 0-arg hooks match marrow
         s.viewport_h = 720i32
     })
     let st: BloodstreamV2State = BloodstreamV2State.new()
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         init_v2(mut st)
         assert st.initialized && st.last_tick == 5u64
         resize_v2(mut st)
@@ -387,7 +387,7 @@ test "world_post_v2 leaves a pending zip pack to the host" {
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
     let pack_path: str = "shaderpacks/deferred-zip-f2fd.zip"
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         let v2: BloodstreamV2State = BloodstreamV2State.new()
         init_v2(mut v2)
         assert gpu.apply_host_zip_config(mut v2.bs, pack_path)
@@ -411,7 +411,7 @@ test "client_tick_v2 toggles drawer on short KEY_B and KEY_ESCAPE taps without d
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
     let st: BloodstreamV2State = BloodstreamV2State.new()
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         init_v2(mut st)
         assert !st.bs.drawer_open
 
@@ -482,7 +482,7 @@ test "client_tick_v2 deduplicates same-frame taps and accepts release-press endi
     let sim = marrow.sim_new()
     defer marrow.sim_close(move sim)
     let st: BloodstreamV2State = BloodstreamV2State.new()
-    provide { marrow.SimHostV2(sim) } {
+    provide { marrow.SimHost(sim) } {
         init_v2(mut st)
         assert !st.bs.drawer_open
 
