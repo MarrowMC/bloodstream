@@ -49,6 +49,7 @@ priv const HEADER_H: f32 = 38.0f32
 priv const TAB_H: f32 = 28.0f32
 priv const PAD: f32 = 12.0f32
 priv const BS_AS_ROW_HEADER_BUILTINS: u32 = 0xFFFF_FFFEu32
+priv const BS_AS_ROW_LOOK_BASE: u32 = 0x8000_0000u32
 
 /// Synchronizes host configuration keys (`bloodstream.zip_pack`, `bloodstream.zip_profile`,
 /// `bloodstream.gbuffers_enabled`, and `bloodstream.pack`) into `st`, clears only a
@@ -622,11 +623,22 @@ priv fn bs_as_collect_ordered_pack_rows(
     query: str,
     show_builtin_header: bool,
 ) -> (Vec<u32>, i32) {
-    let rows: Vec<u32> = Vec.with_capacity<u32>(gpu.PACK_COUNT.to_u64() + st.zip_packs.len() + 1u64)
+    let rows: Vec<u32> = Vec.with_capacity<u32>(gpu.PACK_COUNT.to_u64() + st.custom_looks.len() + st.zip_packs.len() + 1u64)
     let match_count: i32 = 0i32
     if gpu.contains_icase(gpu.pack_name(0u32), query) || gpu.contains_icase(gpu.pack_id(0u32), query) || gpu.contains_icase(gpu.pack_group(0u32), query) {
         rows.push(0u32)
         match_count += 1i32
+    }
+    let li: u64 = 0u64
+    while li < st.custom_looks.len() {
+        if gpu.contains_icase(st.custom_looks[li].name, query)
+            || gpu.contains_icase(st.custom_looks[li].id, query)
+            || gpu.contains_icase("look", query)
+        {
+            rows.push(BS_AS_ROW_LOOK_BASE + li.to_u32())
+            match_count += 1i32
+        }
+        li += 1u64
     }
     let zip_matches: Vec<u32> = Vec.new<u32>()
     let zi: u64 = 0u64
@@ -698,7 +710,7 @@ priv fn render_packs_tab(mut st: gpu.ShaderHostState, area: marrow.Rect) needs {
     y += 30.0f32
 
     let zip_count: u32 = gpu.zip_pack_count(st)
-    let (rows, match_count): (Vec<u32>, i32) = bs_as_collect_ordered_pack_rows(st, query, zip_count > 0u32)
+    let (rows, match_count): (Vec<u32>, i32) = bs_as_collect_ordered_pack_rows(st, query, zip_count > 0u32 || gpu.custom_look_count(st) > 0u32)
     let row_count: i32 = rows.len().to_i32()
 
     let scroll: f32 = marrow.Host.scroll()
@@ -737,8 +749,8 @@ priv fn render_packs_tab(mut st: gpu.ShaderHostState, area: marrow.Rect) needs {
             if pt_in_rect(mx, my, row_rect) {
                 hovered_idx = entry_idx.to_i32()
             }
-            let is_committed: bool = st.committed_zip_pack.is_none() && entry_idx == st.committed_pack
-            let is_active: bool = st.active_zip_pack.is_none() && entry_idx == st.active_pack
+            let is_committed: bool = st.committed_zip_pack.is_none() && st.committed_look.is_none() && entry_idx == st.committed_pack
+            let is_active: bool = st.active_zip_pack.is_none() && st.active_look.is_none() && entry_idx == st.active_pack
             let prefix: str = if is_committed { "● " } else if is_active { "◐ " } else { "  " }
             let label: str = "${prefix}${gpu.pack_name(entry_idx)}"
             let slug: str = gpu.pack_id(entry_idx)
@@ -751,6 +763,20 @@ priv fn render_packs_tab(mut st: gpu.ShaderHostState, area: marrow.Rect) needs {
                 st.hover_dwell_sec = 0.0f32
                 st.last_hover_preview = entry_idx.to_i32()
                 clicked_any = true
+            }
+        } else if entry_idx >= BS_AS_ROW_LOOK_BASE {
+            let lidx: u32 = entry_idx - BS_AS_ROW_LOOK_BASE
+            if lidx.to_u64() < st.custom_looks.len() {
+                let is_committed: bool = st.committed_look == .Some(lidx)
+                let is_active: bool = st.active_look == .Some(lidx)
+                let prefix: str = if is_committed { "● " } else if is_active { "◐ " } else { "  " }
+                let lname: str = st.custom_looks[lidx.to_u64()].name.clone()
+                let lslug: str = st.custom_looks[lidx.to_u64()].id.clone()
+                if marrow.Ui.button("bloodstream.look.${lslug}", "${prefix}${lname}", row_rect) {
+                    let _: bool = gpu.bs_select_custom_look(mut st, lidx, true)
+                    st.last_host_zip_cfg = ""
+                    clicked_any = true
+                }
             }
         } else {
             let zidx: u32 = entry_idx - gpu.PACK_COUNT
@@ -1282,8 +1308,8 @@ priv fn render_packs_tab_ui(mut st: gpu.ShaderHostState, mut ctx: ui.UiContext, 
                 )
             }
         } else if entry_idx < gpu.PACK_COUNT {
-            let is_committed: bool = st.committed_zip_pack.is_none() && entry_idx == st.committed_pack
-            let is_active: bool = st.active_zip_pack.is_none() && entry_idx == st.active_pack
+            let is_committed: bool = st.committed_zip_pack.is_none() && st.committed_look.is_none() && entry_idx == st.committed_pack
+            let is_active: bool = st.active_zip_pack.is_none() && st.active_look.is_none() && entry_idx == st.active_pack
             let selected: bool = is_committed || is_active
             let accent: u32 = if is_committed { 0xDC2626FFu32 } else { 0xF2CF76FFu32 }
             let display: str = compact_pack_label(entry_idx, max_text_w, s)
@@ -1311,6 +1337,31 @@ priv fn render_packs_tab_ui(mut st: gpu.ShaderHostState, mut ctx: ui.UiContext, 
                 st.hover_dwell_sec = 0.0f32
                 st.last_hover_preview = entry_idx.to_i32()
                 clicked_any = true
+            }
+        } else if entry_idx >= BS_AS_ROW_LOOK_BASE {
+            let lidx: u32 = entry_idx - BS_AS_ROW_LOOK_BASE
+            if lidx.to_u64() < st.custom_looks.len() {
+                let is_committed: bool = st.committed_look == .Some(lidx)
+                let is_active: bool = st.active_look == .Some(lidx)
+                let selected: bool = is_committed || is_active
+                let accent: u32 = if is_committed { 0xDC2626FFu32 } else { 0xF2CF76FFu32 }
+                let lname: str = st.custom_looks[lidx.to_u64()].name.clone()
+                let lslug: str = st.custom_looks[lidx.to_u64()].id.clone()
+                let (clicked, _hovered): (bool, bool) = draw_pack_row(
+                    mut ctx,
+                    "bloodstream.look.${lslug}",
+                    lname,
+                    lname,
+                    selected,
+                    accent,
+                    row_r,
+                    s,
+                )
+                if clicked {
+                    let _: bool = gpu.bs_select_custom_look(mut st, lidx, true)
+                    st.last_host_zip_cfg = ""
+                    clicked_any = true
+                }
             }
         } else {
             let zidx: u32 = entry_idx - gpu.PACK_COUNT

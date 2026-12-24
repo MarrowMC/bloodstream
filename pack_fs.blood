@@ -91,6 +91,53 @@ pub fn bs_autoscan_shaderpacks_dir(mut st: gpu.ShaderHostState, game_dir: str) -
     gpu.bs_autoscan_shaderpacks_dir(mut st, game_dir)
 }
 
+/// Scans `looks_dir` for installed native Bloodstream Look JSON files (`*.json`).
+pub fn scan_shader_looks_dir(looks_dir: str) -> Vec<gpu.CustomLook> needs { std.sys.Fs } {
+    gpu.scan_shader_looks_dir(looks_dir)
+}
+
+/// Loads installed native Bloodstream Looks from `looks_dir` into `st`,
+/// preserving the active Look selection by `id` when still present.
+pub fn bs_load_custom_looks(mut st: gpu.ShaderHostState, looks_dir: str) -> u32 needs { std.sys.Fs } {
+    gpu.bs_load_custom_looks(mut st, looks_dir)
+}
+
+/// Resolves `<MARROW_HOME>/shaders/looks` from the environment and loads all
+/// installed native Bloodstream Looks into `st`.
+pub fn bs_load_default_looks(mut st: gpu.ShaderHostState) -> u32 needs { std.sys.Fs, std.sys.Env } {
+    let dir: str = resolve_default_looks_dir()
+    if dir.is_empty() {
+        return 0u32
+    }
+    gpu.bs_load_custom_looks(mut st, dir)
+}
+
+/// Returns `<MARROW_HOME>/shaders/looks` for the current OS, or `""` when unset.
+pub fn resolve_default_looks_dir() -> str needs { std.sys.Fs, std.sys.Env } {
+    let ov: str = std.sys.Env.var("MARROW_HOME") ?? ""
+    if !ov.is_empty() {
+        return std.path.join(std.path.join(ov, "shaders"), "looks")
+    }
+    let la: str = std.sys.Env.var("LOCALAPPDATA") ?? ""
+    if !la.is_empty() {
+        return std.path.join(std.path.join(std.path.join(la, "marrow"), "shaders"), "looks")
+    }
+    let xdg: str = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+    if !xdg.is_empty() {
+        return std.path.join(std.path.join(std.path.join(xdg, "marrow"), "shaders"), "looks")
+    }
+    let hm: str = std.sys.Env.var("HOME") ?? ""
+    if hm.is_empty() {
+        return ""
+    }
+    let mac_dir: str = std.path.join(std.path.join(std.path.join(hm, "Library/Application Support/marrow"), "shaders"), "looks")
+    let has_mac: bool = try { std.sys.Fs.exists(std.path.join(hm, "Library/Application Support"))? } catch { std.sys.IoError { .. } => false }
+    if has_mac {
+        return mac_dir
+    }
+    std.path.join(std.path.join(std.path.join(hm, ".local/share/marrow"), "shaders"), "looks")
+}
+
 /// Loads and bounds-checks custom texture assets referenced by `descs` under `<pack_dir>/shaders/`.
 pub fn load_folder_texture_assets(
     pack_dir: str,
