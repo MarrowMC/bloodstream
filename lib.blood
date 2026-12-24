@@ -544,14 +544,23 @@ priv fn pt_in_rect(px: f32, py: f32, r: marrow.Rect) -> bool {
 
 priv fn persist_pack_cfg(idx: u32, instant: bool) needs { marrow.Core, marrow.Input, marrow.Save, marrow.Ui } {
     let kind: gpu.PackSourceKind = if idx == 0u32 { .Off } else { .BuiltinLdrPreset }
+    marrow.Save.cfg_set("bloodstream.look", "")
     marrow.Save.cfg_set("bloodstream.pack", "${idx}")
     marrow.Save.cfg_set("bloodstream.source_kind", gpu.pack_source_kind_label(kind))
     marrow.Save.cfg_set("bloodstream.zip_pack", "")
     marrow.Save.cfg_set("bloodstream.pack_instant", if instant { "true" } else { "false" })
 }
 
+priv fn persist_look_cfg(slug: str) needs { marrow.Core, marrow.Input, marrow.Save, marrow.Ui } {
+    marrow.Save.cfg_set("bloodstream.zip_pack", "")
+    marrow.Save.cfg_set("bloodstream.pack", "")
+    marrow.Save.cfg_set("bloodstream.look", slug)
+    marrow.Save.cfg_set("bloodstream.source_kind", gpu.pack_source_kind_label(.BuiltinLdrPreset))
+}
+
 priv fn persist_zip_cfg(st: gpu.ShaderHostState, zidx: u32) needs { marrow.Core, marrow.Input, marrow.Save, marrow.Ui } {
     let zid: str = if zidx.to_u64() < st.zip_packs.len() { st.zip_packs[zidx.to_u64()].id.clone() } else { "" }
+    marrow.Save.cfg_set("bloodstream.look", "")
     marrow.Save.cfg_set("bloodstream.pack", "0")
     marrow.Save.cfg_set("bloodstream.source_kind", gpu.pack_source_kind_label(.ExternalZipPack))
     marrow.Save.cfg_set("bloodstream.zip_pack", zid)
@@ -773,9 +782,12 @@ priv fn render_packs_tab(mut st: gpu.ShaderHostState, area: marrow.Rect) needs {
                 let lname: str = st.custom_looks[lidx.to_u64()].name.clone()
                 let lslug: str = st.custom_looks[lidx.to_u64()].id.clone()
                 if marrow.Ui.button("bloodstream.look.${lslug}", "${prefix}${lname}", row_rect) {
-                    let _: bool = gpu.bs_select_custom_look(mut st, lidx, true)
-                    st.last_host_zip_cfg = ""
-                    clicked_any = true
+                    if gpu.bs_select_custom_look(mut st, lidx, true) {
+                        persist_look_cfg(lslug)
+                        st.last_host_zip_cfg = ""
+                        st.last_host_pack_cfg = -1i32
+                        clicked_any = true
+                    }
                 }
             }
         } else {
@@ -1358,9 +1370,12 @@ priv fn render_packs_tab_ui(mut st: gpu.ShaderHostState, mut ctx: ui.UiContext, 
                     s,
                 )
                 if clicked {
-                    let _: bool = gpu.bs_select_custom_look(mut st, lidx, true)
-                    st.last_host_zip_cfg = ""
-                    clicked_any = true
+                    if gpu.bs_select_custom_look(mut st, lidx, true) {
+                        persist_look_cfg(lslug)
+                        st.last_host_zip_cfg = ""
+                        st.last_host_pack_cfg = -1i32
+                        clicked_any = true
+                    }
                 }
             }
         } else {
