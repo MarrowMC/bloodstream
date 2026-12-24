@@ -3,6 +3,7 @@ Mod {
     name: "Bloodstream"
     version: "0.0.1"
     side: .Client
+    sdk: "^0.3.1"
     mc: ["26.4.1"]
     caps: [.Render, .WorldRead, .Input, .Hud]
     hooks: [.Init, .Shutdown, .Resize, .FrameBegin, .WorldShadow, .WorldGbuffer, .WorldPost, .Hud2d, .ClientTick, .ConfigReload]
