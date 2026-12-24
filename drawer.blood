@@ -1,0 +1,1614 @@
+namespace bloodstream
+
+// Right-docked unpaused Bloodstream v2 `B` drawer (5 tabs: Packs, Tune, FX,
+// Photo, Perf) plus minimalist live HUD overlays (split-screen plates and
+// draggable divider, corner profiler HUD, and quick-cycle shader toast).
+
+priv const PACK_ROW_H: f32 = 18.0f32
+priv const PACK_HDR_H: f32 = 14.0f32
+priv const SLIDER_ROW_H: f32 = 22.0f32
+priv const TOGGLE_ROW_H: f32 = 17.0f32
+priv const PERF_ROW_H: f32 = 15.0f32
+priv const SEARCH_MAX_BYTES: u32 = 128u32
+
+@derive(Copy, Eq)
+priv enum PackRowKind {
+    Header
+    Builtin
+    Look
+    Zip
+}
+
+priv struct PackListRow {
+    pub kind: PackRowKind
+    pub idx: u32
+    pub label: str
+    pub tag: str
+    pub node_id: str
+}
+
+priv fn pack_matches_query(idx: u32, q: str) -> bool {
+    if q.is_empty() {
+        return true
+    }
+    contains_ascii_ci(gpu.pack_name(idx), q)
+        || contains_ascii_ci(compact_pack_name(idx), q)
+        || contains_ascii_ci(gpu.pack_id(idx), q)
+        || contains_ascii_ci(gpu.pack_group(idx), q)
+        || contains_ascii_ci(pack_tagline(idx), q)
+        || contains_ascii_ci(pack_short_tag(idx), q)
+}
+
+priv fn item_matches_query(item: CatalogItem, q: str) -> bool {
+    if q.is_empty() {
+        return true
+    }
+    contains_ascii_ci(item.name, q) || contains_ascii_ci(item.id, q)
+}
+
+priv fn build_pack_rows(st: BloodstreamModState) -> Vec<PackListRow> {
+    let rows: Vec<PackListRow> = Vec.new<PackListRow>()
+    let q: str = st.search_query.trim()
+    let cat: u32 = if st.filter_cat == FILTER_ZIP && st.zips.is_empty() { FILTER_ALL } else { st.filter_cat }
+
+    // Off (Vanilla) always first when unfiltered (or matching query under All).
+    if cat == FILTER_ALL && (q.is_empty() || pack_matches_query(0u32, q)) {
+        rows.push(PackListRow {
+            kind: .Builtin
+            idx: 0u32
+            label: "Off (Vanilla)"
+            tag: "Off"
+            node_id: "bs.pack.0"
+        })
+    }
+
+    // SIGNATURE (14): IDs 31..gpu.PACK_COUNT - 1.
+    if gpu.PACK_COUNT > SIGNATURE_START && (cat == FILTER_ALL || cat == FILTER_SIG) {
+        let sig_ids: Vec<u32> = Vec.new<u32>()
+        let i: u32 = SIGNATURE_START
+        while i < gpu.PACK_COUNT {
+            if pack_matches_query(i, q) {
+                sig_ids.push(i)
+            }
+            i += 1u32
+        }
+        if !sig_ids.is_empty() {
+            rows.push(PackListRow {
+                kind: .Header
+                idx: 0u32
+                label: "SIGNATURE (${sig_ids.len()})"
+                tag: ""
+                node_id: ""
+            })
+            let k: u64 = 0u64
+            while k < sig_ids.len() {
+                let pid: u32 = sig_ids[k]
+                rows.push(PackListRow {
+                    kind: .Builtin
+                    idx: pid
+                    label: compact_pack_name(pid)
+                    tag: pack_short_tag(pid)
+                    node_id: "bs.pack.${pid}"
+                })
+                k += 1u64
+            }
+        }
+    }
+
+    // LOOKS: installed custom Looks from `bloodstream.looks_list`.
+    if !st.looks.is_empty() && (cat == FILTER_ALL || cat == FILTER_LOOKS) {
+        let lk_ids: Vec<u32> = Vec.new<u32>()
+        let i: u64 = 0u64
+        while i < st.looks.len() {
+            if item_matches_query(st.looks[i], q) {
+                lk_ids.push(i.to_u32())
+            }
+            i += 1u64
+        }
+        if !lk_ids.is_empty() {
+            rows.push(PackListRow {
+                kind: .Header
+                idx: 0u32
+                label: "LOOKS (${lk_ids.len()})"
+                tag: ""
+                node_id: ""
+            })
+            let k: u64 = 0u64
+            while k < lk_ids.len() {
+                let li: u32 = lk_ids[k]
+                let item_name: str = st.looks[li.to_u64()].name.clone()
+                let slug: str = st.looks[li.to_u64()].node_slug.clone()
+                rows.push(PackListRow {
+                    kind: .Look
+                    idx: li
+                    label: move item_name
+                    tag: "Look"
+                    node_id: "bs.look.${slug}"
+                })
+                k += 1u64
+            }
+        }
+    }
+
+    // SHADERPACKS (.ZIP): installed external packs from `bloodstream.zips_list`.
+    if !st.zips.is_empty() && (cat == FILTER_ALL || cat == FILTER_ZIP) {
+        let zp_ids: Vec<u32> = Vec.new<u32>()
+        let i: u64 = 0u64
+        while i < st.zips.len() {
+            if item_matches_query(st.zips[i], q) {
+                zp_ids.push(i.to_u32())
+            }
+            i += 1u64
+        }
+        if !zp_ids.is_empty() {
+            rows.push(PackListRow {
+                kind: .Header
+                idx: 0u32
+                label: "SHADERPACKS (.ZIP) (${zp_ids.len()})"
+                tag: ""
+                node_id: ""
+            })
+            let k: u64 = 0u64
+            while k < zp_ids.len() {
+                let zi: u32 = zp_ids[k]
+                let item_name: str = st.zips[zi.to_u64()].name.clone()
+                let slug: str = st.zips[zi.to_u64()].node_slug.clone()
+                rows.push(PackListRow {
+                    kind: .Zip
+                    idx: zi
+                    label: move item_name
+                    tag: "ZIP"
+                    node_id: "bs.zip.${slug}"
+                })
+                k += 1u64
+            }
+        }
+    }
+
+    // CLASSIC (30): IDs 1..min(31, gpu.PACK_COUNT) - 1.
+    if cat == FILTER_ALL || cat == FILTER_CLASSIC {
+        let cl_end: u32 = classic_pack_end()
+        let cl_ids: Vec<u32> = Vec.new<u32>()
+        let i: u32 = 1u32
+        while i < cl_end {
+            if pack_matches_query(i, q) {
+                cl_ids.push(i)
+            }
+            i += 1u32
+        }
+        if !cl_ids.is_empty() {
+            rows.push(PackListRow {
+                kind: .Header
+                idx: 0u32
+                label: "CLASSIC (${cl_ids.len()})"
+                tag: ""
+                node_id: ""
+            })
+            let k: u64 = 0u64
+            while k < cl_ids.len() {
+                let pid: u32 = cl_ids[k]
+                rows.push(PackListRow {
+                    kind: .Builtin
+                    idx: pid
+                    label: compact_pack_name(pid)
+                    tag: pack_short_tag(pid)
+                    node_id: "bs.pack.${pid}"
+                })
+                k += 1u64
+            }
+        }
+    }
+
+    rows
+}
+
+priv fn row_to_selection(st: BloodstreamModState, row: PackListRow) -> Option<PackSelection> {
+    match row.kind {
+        .Header => .None,
+        .Builtin => .Some(sel_builtin(row.idx)),
+        .Look => {
+            if row.idx.to_u64() < st.looks.len() {
+                .Some(sel_look(row.idx, st.looks[row.idx.to_u64()].id))
+            } else {
+                .None
+            }
+        },
+        .Zip => {
+            if row.idx.to_u64() < st.zips.len() {
+                .Some(sel_zip(row.idx, st.zips[row.idx.to_u64()].id))
+            } else {
+                .None
+            }
+        },
+    }
+}
+
+priv fn row_tooltip_text(st: BloodstreamModState, row: PackListRow) -> str {
+    match row.kind {
+        .Header => "",
+        .Builtin => pack_tooltip(row.idx),
+        .Look => {
+            if row.idx.to_u64() < st.looks.len() {
+                let nm: str = st.looks[row.idx.to_u64()].name.clone()
+                let id: str = st.looks[row.idx.to_u64()].id.clone()
+                "${nm}\nInstalled Look · ${id}"
+            } else {
+                ""
+            }
+        },
+        .Zip => {
+            if row.idx.to_u64() < st.zips.len() {
+                let nm: str = st.zips[row.idx.to_u64()].name.clone()
+                let id: str = st.zips[row.idx.to_u64()].id.clone()
+                "${nm}\nExternal shaderpack · ${id}"
+            } else {
+                ""
+            }
+        },
+    }
+}
+
+priv fn row_visible(ry: f32, rh: f32, clip: marrow.Rect) -> bool {
+    ry + rh > clip.y && ry < clip.y + clip.h
+}
+
+// ---------------------------------------------------------------------------
+// Tab 0: Packs
+// ---------------------------------------------------------------------------
+
+priv fn render_tab_packs(
+    mut st: BloodstreamModState,
+    body: marrow.Rect,
+    dt: f32,
+    peek_held: bool,
+    mut tip: str,
+) needs { marrow.Ui, marrow.Save } {
+    if body.w < 40.0f32 || body.h < 78.0f32 {
+        st.search_focused = false
+        return
+    }
+    if st.filter_cat == FILTER_ZIP && st.zips.is_empty() {
+        st.filter_cat = FILTER_ALL
+    }
+
+    // 1. Recessed search box + clear `x` button.
+    let search_h: f32 = 16.0f32
+    let has_q: bool = !st.search_query.is_empty()
+    let clear_w: f32 = if has_q && body.w >= 64.0f32 { 16.0f32 } else { 0.0f32 }
+    let edit_w: f32 = if clear_w > 0.0f32 { body.w - clear_w - 2.0f32 } else { body.w }
+    let edit_r: marrow.Rect = marrow.rect(body.x, body.y, edit_w, search_h)
+    fill_rect(edit_r.x, edit_r.y, edit_r.w, edit_r.h, COL_INPUT_BG)
+    let edit_res: marrow.InputResult = marrow.Ui.text_edit(
+        "bs.search",
+        st.search_query,
+        "Search shaders...",
+        SEARCH_MAX_BYTES,
+        edit_r,
+        0u8,
+    )
+    let edit_border: u32 = if edit_res.focused {
+        COL_INK
+    } else if edit_res.hovered {
+        COL_INPUT_HOVER
+    } else {
+        COL_INPUT_BORDER
+    }
+    stroke_rect(edit_r, edit_border)
+    st.search_focused = edit_res.focused
+    if edit_res.changed {
+        st.search_query = move edit_res.value
+        marrow.Ui.set_scroll_offset("bs.packs.scroll", 0.0f32)
+    }
+    if clear_w > 0.0f32 {
+        let cr: marrow.Rect = marrow.rect(edit_r.x + edit_r.w + 2.0f32, body.y, clear_w, search_h)
+        let ci: marrow.Interaction = icon_x_button("bs.search.clear", "Clear search", cr)
+        if ci.clicked {
+            st.search_query = ""
+            marrow.Ui.set_scroll_offset("bs.packs.scroll", 0.0f32)
+        }
+        if ci.hovered {
+            tip = "Clear search"
+        }
+    }
+
+    // 2. Compact category filter row.
+    let flt_y: f32 = body.y + search_h + 3.0f32
+    let flt_h: f32 = 14.0f32
+    let show_zip: bool = !st.zips.is_empty()
+    let f_count: u64 = if show_zip { 5u64 } else { 4u64 }
+    let f_ids: [str; 5] = ["bs.filter.all", "bs.filter.sig", "bs.filter.classic", "bs.filter.looks", "bs.filter.zip"]
+    let f_lbls: [str; 5] = ["All", "Sig", "Classic", "Looks", "Zip"]
+    let f_wts: [u32; 5] = [3u32, 3u32, 5u32, 4u32, 3u32]
+    let f_total: u32 = if show_zip { 18u32 } else { 15u32 }
+    let f_gap: f32 = 2.0f32
+    let f_avail: f32 = max_f(body.w - f_gap * (f_count - 1u64).to_f32(), 0.0f32)
+    let fx: f32 = body.x
+    let fi: u64 = 0u64
+    while fi < f_count {
+        let fw: f32 = if fi + 1u64 == f_count {
+            max_f(body.x + body.w - fx, 8.0f32)
+        } else {
+            max_f(floor_px(f_avail * f_wts[fi].to_f32() / f_total.to_f32()), 8.0f32)
+        }
+        let fr: marrow.Rect = marrow.rect(fx, flt_y, fw, flt_h)
+        let sel: bool = st.filter_cat == fi.to_u32()
+        let inter: marrow.Interaction = stone_button(f_ids[fi], f_lbls[fi], fr, .Stone, sel, true)
+        if inter.clicked && !sel {
+            st.filter_cat = fi.to_u32()
+            marrow.Ui.set_scroll_offset("bs.packs.scroll", 0.0f32)
+        }
+        fx += fw + f_gap
+        fi += 1u64
+    }
+
+    // 3. Footer bar (Split [V], Peek [\], last swap time).
+    let foot_h: f32 = 16.0f32
+    let foot_y: f32 = body.y + body.h - foot_h
+    let split_w: f32 = min_f(68.0f32, floor_px(body.w * 0.34f32))
+    let peek_w: f32 = min_f(64.0f32, floor_px(body.w * 0.32f32))
+    let sp_r: marrow.Rect = marrow.rect(body.x, foot_y, split_w, foot_h)
+    let pk_r: marrow.Rect = marrow.rect(body.x + split_w + 3.0f32, foot_y, peek_w, foot_h)
+    let sp_i: marrow.Interaction = stone_button("bs.split.toggle", "Split [V]", sp_r, .Stone, st.split, true)
+    if sp_i.clicked {
+        let want: bool = !st.split
+        set_split(mut st, want)
+    }
+    if sp_i.hovered {
+        tip = "Toggle live vanilla split-screen (V)"
+    }
+    let pk_on: bool = st.peek_sticky || st.peek_sent
+    let pk_i: marrow.Interaction = stone_button("bs.peek.toggle", "Peek [\\]", pk_r, .Stone, pk_on, true)
+    if pk_i.clicked {
+        let want: bool = !st.peek_sticky
+        set_peek_sticky(mut st, want, peek_held)
+    }
+    if pk_i.hovered {
+        tip = "Bypass shader to vanilla (hold \\ or click)"
+    }
+    let swap_left: f32 = pk_r.x + pk_r.w + 4.0f32
+    let swap_avail: f32 = body.x + body.w - swap_left
+    if swap_avail >= 18.0f32 {
+        let sw_val: str = fmt_swap_footer(st.gpu_stats.swap_us)
+        let sw_full: str = "Swap ${sw_val}"
+        let sw_disp: str = if ui_measure(sw_full) <= swap_avail {
+            sw_full
+        } else {
+            truncate_to_width(sw_val, swap_avail)
+        }
+        draw_text_right_node("bs.packs.swap", sw_disp, body.x + body.w, center_text_y(marrow.rect(swap_left, foot_y, swap_avail, foot_h)), COL_INK_3)
+    }
+
+    // 4. ONE recessed inset well for all shader rows.
+    let well_y: f32 = flt_y + flt_h + 4.0f32
+    let well_h: f32 = max_f(foot_y - 4.0f32 - well_y, 20.0f32)
+    let well_r: marrow.Rect = marrow.rect(body.x, well_y, body.w, well_h)
+    draw_recessed_well(well_r)
+
+    let rows: Vec<PackListRow> = build_pack_rows(st)
+    let content_h: f32 = 2.0f32
+    let ri: u64 = 0u64
+    while ri < rows.len() {
+        content_h += if rows[ri].kind == .Header { PACK_HDR_H } else { PACK_ROW_H }
+        ri += 1u64
+    }
+    let inner_h: f32 = max_f(well_h - 2.0f32, 1.0f32)
+    let need_sb: bool = content_h > inner_h && well_r.w >= 40.0f32
+    let sb_w: f32 = if need_sb { SCROLLBAR_W } else { 0.0f32 }
+    let list_r: marrow.Rect = marrow.rect(well_r.x + 1.0f32, well_r.y + 1.0f32, max_f(well_r.w - 2.0f32 - sb_w, 1.0f32), inner_h)
+
+    let scroll_y: f32 = snap_px(marrow.Ui.scroll_offset("bs.packs.scroll", well_r, content_h, inner_h, PACK_ROW_H))
+    if need_sb {
+        let sb_r: marrow.Rect = marrow.rect(well_r.x + well_r.w - 1.0f32 - sb_w, well_r.y + 1.0f32, sb_w, inner_h)
+        scroll_y = pixel_scrollbar("bs.packs.scrollbar", "bs.packs.scroll", sb_r, scroll_y, content_h, inner_h)
+    }
+
+    let in_well_ptr: bool = marrow.Ui.hit_test(list_r)
+    let hovered_key: str = ""
+    let hovered_ms: u32 = 0u32
+    let hovered_sel: Option<PackSelection> = .None
+    let clicked_sel: Option<PackSelection> = .None
+
+    marrow.Ui.push_clip(list_r)
+    if rows.is_empty() {
+        let msg: str = if st.filter_cat == FILTER_LOOKS && st.looks.is_empty() {
+            "No looks installed"
+        } else {
+            "No matching shaders"
+        }
+        let disp: str = truncate_to_width(msg, max_f(list_r.w - 8.0f32, 0.0f32))
+        let mw: f32 = ui_measure(disp)
+        draw_text(disp, floor_px(list_r.x + (list_r.w - mw) * 0.5f32), floor_px(list_r.y + (list_r.h - FONT_CAP_PX) * 0.5f32), COL_INK_3)
+    } else {
+        let cy: f32 = list_r.y + 1.0f32 - scroll_y
+        ri = 0u64
+        while ri < rows.len() {
+            let is_hdr: bool = rows[ri].kind == .Header
+            let rh: f32 = if is_hdr { PACK_HDR_H } else { PACK_ROW_H }
+            if row_visible(cy, rh, list_r) {
+                if is_hdr {
+                    draw_section_header(rows[ri].label, list_r.x, cy, list_r.w, rh)
+                } else {
+                    let rr: marrow.Rect = marrow.rect(list_r.x, cy, list_r.w, rh)
+                    let cand_opt: Option<PackSelection> = row_to_selection(st, rows[ri])
+                    let is_active: bool = match cand_opt {
+                        .Some(c) => sel_eq(c, st.active),
+                        .None => false,
+                    }
+                    let is_committed: bool = match cand_opt {
+                        .Some(c) => sel_eq(c, st.committed),
+                        .None => false,
+                    }
+                    let is_preview_row: bool = st.preview_active && is_active && !is_committed
+                    let inter: marrow.Interaction = marrow.Ui.sense_ex(
+                        rows[ri].node_id,
+                        marrow.UiRole.Button,
+                        rows[ri].label,
+                        rows[ri].idx.to_f32(),
+                        is_active,
+                        true,
+                        rr,
+                    )
+                    if is_preview_row {
+                        fill_rect(rr.x, rr.y, rr.w, rr.h, COL_ROW_PREVIEW)
+                        fill_rect(rr.x, rr.y, 2.0f32, rr.h, COL_WARN)
+                    } else if is_active || (st.preview_active && is_committed) {
+                        fill_rect(rr.x, rr.y, rr.w, rr.h, COL_ROW_ACTIVE)
+                        fill_rect(rr.x, rr.y, 2.0f32, rr.h, COL_RED)
+                    } else if inter.hovered {
+                        fill_rect(rr.x, rr.y, rr.w, rr.h, COL_ROW_HOVER)
+                    }
+
+                    let tag_w: f32 = if rr.w >= 110.0f32 { ui_measure(rows[ri].tag) } else { 0.0f32 }
+                    let tag_pad: f32 = if tag_w > 0.0f32 { tag_w + 8.0f32 } else { 4.0f32 }
+                    let text_x: f32 = rr.x + 6.0f32
+                    let max_lw: f32 = max_f(rr.w - 6.0f32 - tag_pad, 0.0f32)
+                    let disp: str = truncate_to_width(rows[ri].label, max_lw)
+                    let ty: f32 = center_text_y(rr)
+                    let ink: u32 = if is_active || inter.hovered { COL_INK } else { COL_INK_2 }
+                    draw_text(disp, text_x, ty, ink)
+                    if tag_w > 0.0f32 {
+                        let tag_col: u32 = if is_preview_row {
+                            COL_WARN
+                        } else if is_active {
+                            COL_INK_2
+                        } else {
+                            COL_INK_3
+                        }
+                        draw_text_right(rows[ri].tag, rr.x + rr.w - 4.0f32, ty, tag_col)
+                    }
+
+                    if inter.hovered {
+                        tip = row_tooltip_text(st, rows[ri])
+                        if cand_opt is .Some(cs) {
+                            hovered_key = rows[ri].node_id.clone()
+                            hovered_ms = inter.hover_ms
+                            hovered_sel = .Some(sel_clone(cs))
+                        }
+                    }
+                    if inter.clicked {
+                        if cand_opt is .Some(cs) {
+                            clicked_sel = .Some(sel_clone(cs))
+                        }
+                    }
+                }
+            }
+            cy += rh
+            ri += 1u64
+        }
+    }
+    marrow.Ui.pop_clip()
+
+    // 5. Commit click or step 120 ms hover-dwell live preview.
+    if clicked_sel is .Some(cs) {
+        commit_selection(mut st, cs, false)
+        return
+    }
+    if !st.fx.hover_preview {
+        if st.preview_active || !st.hover_key.is_empty() {
+            revert_preview(mut st)
+        }
+        return
+    }
+    if hovered_sel is .Some(hs) {
+        let step_dt: f32 = if std.f32.is_finite(dt) && dt > 0.0f32 { min_f(dt, 1.0f32) } else { 0.0f32 }
+        if st.hover_key == hovered_key {
+            st.hover_dwell_sec += step_dt
+        } else {
+            st.hover_key = move hovered_key
+            st.hover_dwell_sec = step_dt
+        }
+        if st.hover_dwell_sec >= HOVER_DWELL_SEC || hovered_ms >= HOVER_DWELL_MS {
+            preview_selection(mut st, hs)
+        }
+    } else if !in_well_ptr {
+        // Cursor exited the list well without clicking: revert cleanly.
+        if st.preview_active || !st.hover_key.is_empty() {
+            revert_preview(mut st)
+        }
+    } else {
+        // Hovering a section header or gap inside the well: reset dwell without flickering.
+        st.hover_key = ""
+        st.hover_dwell_sec = 0.0f32
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tab 1: Tune
+// ---------------------------------------------------------------------------
+
+priv fn tune_knob_row(
+    mut st: BloodstreamModState,
+    name: str,
+    label: str,
+    cur: f32,
+    lo: f32,
+    hi: f32,
+    step: f32,
+    def_v: f32,
+    fmt_kind: u8,
+    list_r: marrow.Rect,
+    mut cy: f32,
+) -> f32 needs { marrow.Ui, marrow.Save } {
+    let ry: f32 = cy
+    cy += SLIDER_ROW_H
+    if !row_visible(ry, SLIDER_ROW_H, list_r) {
+        return cur
+    }
+    let val_txt: str = if fmt_kind == 1u8 {
+        fmt_f32_signed_2(cur)
+    } else if fmt_kind == 2u8 {
+        fmt_override_knob(cur)
+    } else {
+        fmt_f32_2(cur)
+    }
+    let modified: bool = std.f32.abs(cur - def_v) > 0.0005f32
+    let rr: marrow.Rect = marrow.rect(list_r.x + 4.0f32, ry + 1.0f32, max_f(list_r.w - 8.0f32, 1.0f32), SLIDER_ROW_H - 2.0f32)
+    let out: SliderOut = mc_slider(
+        "bs.knob.${name}",
+        "bs.knob.${name}.reset",
+        label,
+        val_txt,
+        cur,
+        lo,
+        hi,
+        step,
+        def_v,
+        modified,
+        fmt_kind == 2u8,
+        rr,
+    )
+    if out.reset && modified {
+        emit_knob(mut st, name, def_v)
+        return def_v
+    }
+    if out.changed {
+        emit_knob(mut st, name, out.value)
+        return out.value
+    }
+    cur
+}
+
+priv fn tune_section(label: str, list_r: marrow.Rect, mut cy: f32) needs { marrow.Ui } {
+    let ry: f32 = cy
+    cy += PACK_HDR_H
+    if row_visible(ry, PACK_HDR_H, list_r) {
+        draw_section_header(label, list_r.x, ry, list_r.w, PACK_HDR_H)
+    }
+}
+
+priv fn render_tab_tune(mut st: BloodstreamModState, body: marrow.Rect) needs { marrow.Ui, marrow.Save } {
+    if body.w < 40.0f32 || body.h < 48.0f32 {
+        return
+    }
+    let btn_h: f32 = 16.0f32
+    let btn_y: f32 = body.y + body.h - btn_h
+    let well_h: f32 = max_f(btn_y - 4.0f32 - body.y, 20.0f32)
+    let well_r: marrow.Rect = marrow.rect(body.x, body.y, body.w, well_h)
+    draw_recessed_well(well_r)
+
+    // 3 section headers + 20 sliders + top/bottom pad.
+    let content_h: f32 = 4.0f32 + 3.0f32 * PACK_HDR_H + 20.0f32 * SLIDER_ROW_H + 4.0f32
+    let inner_h: f32 = max_f(well_h - 2.0f32, 1.0f32)
+    let need_sb: bool = content_h > inner_h && well_r.w >= 40.0f32
+    let sb_w: f32 = if need_sb { SCROLLBAR_W } else { 0.0f32 }
+    let list_r: marrow.Rect = marrow.rect(well_r.x + 1.0f32, well_r.y + 1.0f32, max_f(well_r.w - 2.0f32 - sb_w, 1.0f32), inner_h)
+
+    let scroll_y: f32 = snap_px(marrow.Ui.scroll_offset("bs.tune.scroll", well_r, content_h, inner_h, SLIDER_ROW_H))
+    if need_sb {
+        let sb_r: marrow.Rect = marrow.rect(well_r.x + well_r.w - 1.0f32 - sb_w, well_r.y + 1.0f32, sb_w, inner_h)
+        scroll_y = pixel_scrollbar("bs.tune.scrollbar", "bs.tune.scroll", sb_r, scroll_y, content_h, inner_h)
+    }
+
+    let k: KnobState = st.knobs
+    let cy: f32 = list_r.y + 2.0f32 - scroll_y
+    marrow.Ui.push_clip(list_r)
+
+    tune_section("LIGHT & COLOR", list_r, mut cy)
+    k.exposure = tune_knob_row(mut st, "exposure", "Exposure", k.exposure, 0.25f32, 3.0f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.contrast = tune_knob_row(mut st, "contrast", "Contrast", k.contrast, 0.5f32, 2.0f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.saturation = tune_knob_row(mut st, "saturation", "Saturation", k.saturation, 0.0f32, 2.5f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.warmth = tune_knob_row(mut st, "warmth", "Warmth", k.warmth, -0.8f32, 0.8f32, 0.05f32, 0.0f32, 1u8, list_r, mut cy)
+    k.bloom = tune_knob_row(mut st, "bloom", "Bloom", k.bloom, 0.0f32, 3.0f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.shadows = tune_knob_row(mut st, "shadows", "Shadows", k.shadows, 0.0f32, 2.0f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.ao = tune_knob_row(mut st, "ao", "AO / GI", k.ao, 0.0f32, 2.5f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.emissive = tune_knob_row(mut st, "emissive", "Emissive", k.emissive, 0.0f32, 3.0f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.colored_light = tune_knob_row(mut st, "colored_light", "Colored Light", k.colored_light, 0.0f32, 3.0f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+
+    tune_section("ATMOSPHERE & WORLD", list_r, mut cy)
+    k.fog = tune_knob_row(mut st, "fog", "Fog", k.fog, 0.0f32, 3.0f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.godrays = tune_knob_row(mut st, "godrays", "God Rays", k.godrays, 0.0f32, 3.0f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.clouds = tune_knob_row(mut st, "clouds", "Clouds", k.clouds, 0.0f32, 2.5f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.water_waves = tune_knob_row(mut st, "water_waves", "Water Waves", k.water_waves, 0.0f32, 2.5f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.wind = tune_knob_row(mut st, "wind", "Wind", k.wind, 0.0f32, 2.5f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+    k.sharpen = tune_knob_row(mut st, "sharpen", "Sharpen", k.sharpen, 0.0f32, 2.0f32, 0.05f32, 1.0f32, 0u8, list_r, mut cy)
+
+    tune_section("STYLE OVERRIDES", list_r, mut cy)
+    k.wetness = tune_knob_row(mut st, "wetness", "Wetness", k.wetness, -1.0f32, 1.0f32, 0.05f32, -1.0f32, 2u8, list_r, mut cy)
+    k.aurora = tune_knob_row(mut st, "aurora", "Aurora", k.aurora, -1.0f32, 2.0f32, 0.05f32, -1.0f32, 2u8, list_r, mut cy)
+    k.outline = tune_knob_row(mut st, "outline", "Outlines", k.outline, -1.0f32, 2.0f32, 0.05f32, -1.0f32, 2u8, list_r, mut cy)
+    k.halation = tune_knob_row(mut st, "halation", "Halation", k.halation, -1.0f32, 2.0f32, 0.05f32, -1.0f32, 2u8, list_r, mut cy)
+    k.grain = tune_knob_row(mut st, "grain", "Film Grain", k.grain, -1.0f32, 2.0f32, 0.05f32, -1.0f32, 2u8, list_r, mut cy)
+
+    marrow.Ui.pop_clip()
+    st.knobs = k
+
+    let rst_r: marrow.Rect = marrow.rect(body.x, btn_y, body.w, btn_h)
+    let rst_i: marrow.Interaction = stone_button("bs.tune.reset_all", "Reset All", rst_r, .Stone, false, true)
+    if rst_i.clicked {
+        reset_all_knobs(mut st)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tab 2: FX
+// ---------------------------------------------------------------------------
+
+priv fn fx_toggle_item(
+    mut st: BloodstreamModState,
+    name: str,
+    label: str,
+    cur: bool,
+    list_r: marrow.Rect,
+    mut cy: f32,
+) -> bool needs { marrow.Ui, marrow.Save } {
+    let ry: f32 = cy
+    cy += TOGGLE_ROW_H
+    if !row_visible(ry, TOGGLE_ROW_H, list_r) {
+        return cur
+    }
+    let (next, _inter): (bool, marrow.Interaction) = toggle_row(
+        "bs.fx.${name}",
+        label,
+        cur,
+        marrow.rect(list_r.x, ry, list_r.w, TOGGLE_ROW_H),
+    )
+    if next != cur {
+        emit_fx(mut st, name, next)
+    }
+    next
+}
+
+priv fn render_tab_fx(mut st: BloodstreamModState, body: marrow.Rect, mut tip: str) needs { marrow.Ui, marrow.Save } {
+    if body.w < 40.0f32 || body.h < 140.0f32 {
+        return
+    }
+    // 1. Full 5-tier Quality Profile selector (3 + 2 balanced rows, zero truncation) + summary.
+    let gap: f32 = 2.0f32
+    let p_h: f32 = 15.0f32
+    let r1_w: f32 = floor_px((body.w - gap * 2.0f32) / 3.0f32)
+    let pi: u32 = 0u32
+    let px: f32 = body.x
+    while pi < 3u32 {
+        let bw: f32 = if pi == 2u32 { max_f(body.x + body.w - px, 8.0f32) } else { r1_w }
+        let pr: marrow.Rect = marrow.rect(px, body.y, bw, p_h)
+        let inter: marrow.Interaction = stone_button(
+            "bs.fx.profile.${pi}",
+            profile_name(pi),
+            pr,
+            .AccentSelected,
+            st.profile == pi,
+            true,
+        )
+        if inter.clicked {
+            set_profile(mut st, pi)
+        }
+        if inter.hovered {
+            tip = "${profile_name(pi)}\n${profile_summary(pi)}"
+        }
+        px += bw + gap
+        pi += 1u32
+    }
+    let r2_y: f32 = body.y + p_h + 2.0f32
+    let r2_w: f32 = floor_px((body.w - gap) * 0.5f32)
+    pi = 3u32
+    px = body.x
+    while pi < PROFILE_COUNT {
+        let bw: f32 = if pi == 4u32 { max_f(body.x + body.w - px, 8.0f32) } else { r2_w }
+        let pr: marrow.Rect = marrow.rect(px, r2_y, bw, p_h)
+        let inter: marrow.Interaction = stone_button(
+            "bs.fx.profile.${pi}",
+            profile_name(pi),
+            pr,
+            .AccentSelected,
+            st.profile == pi,
+            true,
+        )
+        if inter.clicked {
+            set_profile(mut st, pi)
+        }
+        if inter.hovered {
+            tip = "${profile_name(pi)}\n${profile_summary(pi)}"
+        }
+        px += bw + gap
+        pi += 1u32
+    }
+    let sum_y: f32 = r2_y + p_h + 3.0f32
+    let sum_txt: str = truncate_to_width(profile_summary(st.profile), body.w)
+    draw_text_node("bs.fx.profile.summary", sum_txt, body.x + 1.0f32, sum_y, COL_INK_2)
+
+    // 2. Bottom Transition block (label + 3x2 mode grid + Speed slider).
+    let trans_h: f32 = 66.0f32
+    let trans_y: f32 = body.y + body.h - trans_h
+    draw_section_header("TRANSITION", body.x - 2.0f32, trans_y, body.w + 4.0f32, 11.0f32)
+    let tb_h: f32 = 14.0f32
+    let tb_w: f32 = floor_px((body.w - gap * 2.0f32) / 3.0f32)
+    let tm: u8 = 0u8
+    while tm < TRANS_COUNT {
+        let col: u8 = tm % 3u8
+        let row: u8 = tm / 3u8
+        let tx: f32 = body.x + col.to_f32() * (tb_w + gap)
+        let tw: f32 = if col == 2u8 { max_f(body.x + body.w - tx, 8.0f32) } else { tb_w }
+        let ty: f32 = trans_y + 12.0f32 + row.to_f32() * (tb_h + 2.0f32)
+        let inter: marrow.Interaction = stone_button(
+            "bs.trans.${tm}",
+            trans_mode_name(tm),
+            marrow.rect(tx, ty, tw, tb_h),
+            .Stone,
+            st.trans_mode == tm,
+            true,
+        )
+        if inter.clicked && st.trans_mode != tm {
+            st.trans_mode = tm
+            emit_cfg(mut st, "bloodstream.trans_mode", "${tm}")
+        }
+        tm += 1u8
+    }
+    let spd_y: f32 = trans_y + 45.0f32
+    let spd_mod: bool = std.f32.abs(st.trans_ms - TRANS_MS_DEFAULT) > 0.5f32
+    let spd_out: SliderOut = mc_slider(
+        "bs.trans.ms",
+        "bs.trans.ms.reset",
+        "Speed",
+        "${fmt_round_u64(st.trans_ms)} ms",
+        st.trans_ms,
+        150.0f32,
+        900.0f32,
+        10.0f32,
+        TRANS_MS_DEFAULT,
+        spd_mod,
+        false,
+        marrow.rect(body.x, spd_y, body.w, 21.0f32),
+    )
+    if spd_out.reset && spd_mod {
+        st.trans_ms = TRANS_MS_DEFAULT
+        emit_cfg(mut st, "bloodstream.trans_ms", fmt_round_u64(TRANS_MS_DEFAULT))
+    } else if spd_out.changed {
+        let rounded: f32 = snap_px(spd_out.value)
+        st.trans_ms = rounded
+        emit_cfg(mut st, "bloodstream.trans_ms", fmt_round_u64(rounded))
+    }
+
+    // 3. Middle scrollable recessed well of 17 [ON]/[OFF] toggles.
+    let well_y: f32 = sum_y + 11.0f32
+    let well_h: f32 = max_f(trans_y - 3.0f32 - well_y, 20.0f32)
+    let well_r: marrow.Rect = marrow.rect(body.x, well_y, body.w, well_h)
+    draw_recessed_well(well_r)
+
+    let content_h: f32 = 2.0f32 + 17.0f32 * TOGGLE_ROW_H + 2.0f32
+    let inner_h: f32 = max_f(well_h - 2.0f32, 1.0f32)
+    let need_sb: bool = content_h > inner_h && well_r.w >= 40.0f32
+    let sb_w: f32 = if need_sb { SCROLLBAR_W } else { 0.0f32 }
+    let list_r: marrow.Rect = marrow.rect(well_r.x + 1.0f32, well_r.y + 1.0f32, max_f(well_r.w - 2.0f32 - sb_w, 1.0f32), inner_h)
+
+    let scroll_y: f32 = snap_px(marrow.Ui.scroll_offset("bs.fx.scroll", well_r, content_h, inner_h, TOGGLE_ROW_H))
+    if need_sb {
+        let sb_r: marrow.Rect = marrow.rect(well_r.x + well_r.w - 1.0f32 - sb_w, well_r.y + 1.0f32, sb_w, inner_h)
+        scroll_y = pixel_scrollbar("bs.fx.scrollbar", "bs.fx.scroll", sb_r, scroll_y, content_h, inner_h)
+    }
+
+    let f: FxState = st.fx
+    let cy: f32 = list_r.y + 1.0f32 - scroll_y
+    marrow.Ui.push_clip(list_r)
+    f.shadows = fx_toggle_item(mut st, "shadows", "Shadows", f.shadows, list_r, mut cy)
+    f.shadow_cache = fx_toggle_item(mut st, "shadow_cache", "Shadow Cache", f.shadow_cache, list_r, mut cy)
+    f.gi = fx_toggle_item(mut st, "gi", "GI / GTAO", f.gi, list_r, mut cy)
+    f.ssr = fx_toggle_item(mut st, "ssr", "Reflections (SSR)", f.ssr, list_r, mut cy)
+    f.clouds = fx_toggle_item(mut st, "clouds", "Volumetric Clouds", f.clouds, list_r, mut cy)
+    f.godrays = fx_toggle_item(mut st, "godrays", "God Rays & Fog", f.godrays, list_r, mut cy)
+    f.colored_light = fx_toggle_item(mut st, "colored_light", "Colored Blocklight", f.colored_light, list_r, mut cy)
+    f.pbr = fx_toggle_item(mut st, "pbr", "Auto-PBR & Ores", f.pbr, list_r, mut cy)
+    f.waving = fx_toggle_item(mut st, "waving", "Waving Foliage", f.waving, list_r, mut cy)
+    f.puddles = fx_toggle_item(mut st, "puddles", "Rain Puddles", f.puddles, list_r, mut cy)
+    f.bloom = fx_toggle_item(mut st, "bloom", "HDR Bloom", f.bloom, list_r, mut cy)
+    f.auto_exposure = fx_toggle_item(mut st, "auto_exposure", "Auto-Exposure", f.auto_exposure, list_r, mut cy)
+    f.taa = fx_toggle_item(mut st, "taa", "TAA", f.taa, list_r, mut cy)
+    f.lens_flare = fx_toggle_item(mut st, "lens_flare", "Lens Flare", f.lens_flare, list_r, mut cy)
+    f.motion_blur = fx_toggle_item(mut st, "motion_blur", "Motion Blur", f.motion_blur, list_r, mut cy)
+    f.vignette = fx_toggle_item(mut st, "vignette", "Vignette", f.vignette, list_r, mut cy)
+    f.hover_preview = fx_toggle_item(mut st, "hover_preview", "Hover Preview", f.hover_preview, list_r, mut cy)
+    marrow.Ui.pop_clip()
+    st.fx = f
+}
+
+// ---------------------------------------------------------------------------
+// Tab 3: Photo
+// ---------------------------------------------------------------------------
+
+priv fn render_tab_photo(mut st: BloodstreamModState, body: marrow.Rect, peek_held: bool) needs { marrow.Ui, marrow.Save } {
+    if body.w < 40.0f32 || body.h < 48.0f32 {
+        return
+    }
+    let hint_h: f32 = 12.0f32
+    let well_h: f32 = max_f(body.h - hint_h - 3.0f32, 20.0f32)
+    let well_r: marrow.Rect = marrow.rect(body.x, body.y, body.w, well_h)
+    draw_recessed_well(well_r)
+
+    // Total content height: 4 headers (13) + 3 toggles (16) + 5 sliders (22) + 2 preset rows (17) + pad (10).
+    let content_h: f32 = 4.0f32 * 13.0f32 + 3.0f32 * 16.0f32 + 5.0f32 * SLIDER_ROW_H + 2.0f32 * 17.0f32 + 10.0f32
+    let inner_h: f32 = max_f(well_h - 2.0f32, 1.0f32)
+    let need_sb: bool = content_h > inner_h && well_r.w >= 40.0f32
+    let sb_w: f32 = if need_sb { SCROLLBAR_W } else { 0.0f32 }
+    let list_r: marrow.Rect = marrow.rect(well_r.x + 1.0f32, well_r.y + 1.0f32, max_f(well_r.w - 2.0f32 - sb_w, 1.0f32), inner_h)
+
+    let scroll_y: f32 = snap_px(marrow.Ui.scroll_offset("bs.photo.scroll", well_r, content_h, inner_h, 18.0f32))
+    if need_sb {
+        let sb_r: marrow.Rect = marrow.rect(well_r.x + well_r.w - 1.0f32 - sb_w, well_r.y + 1.0f32, sb_w, inner_h)
+        scroll_y = pixel_scrollbar("bs.photo.scrollbar", "bs.photo.scroll", sb_r, scroll_y, content_h, inner_h)
+    }
+
+    let pad_x: f32 = list_r.x + 4.0f32
+    let pad_w: f32 = max_f(list_r.w - 8.0f32, 1.0f32)
+    let cy: f32 = list_r.y + 2.0f32 - scroll_y
+    marrow.Ui.push_clip(list_r)
+
+    // COMPARE
+    if row_visible(cy, 13.0f32, list_r) { draw_section_header("COMPARE", list_r.x, cy, list_r.w, 13.0f32) }
+    cy += 13.0f32
+    if row_visible(cy, 16.0f32, list_r) {
+        let (ns, _): (bool, marrow.Interaction) = toggle_row("bs.photo.split", "Split-Screen [V]", st.split, marrow.rect(list_r.x, cy, list_r.w, 16.0f32))
+        if ns != st.split { set_split(mut st, ns) }
+    }
+    cy += 16.0f32
+    if row_visible(cy, SLIDER_ROW_H, list_r) {
+        let sp_mod: bool = std.f32.abs(st.split_pos - SPLIT_POS_DEFAULT) > 0.0005f32
+        let out: SliderOut = mc_slider(
+            "bs.split.pos",
+            "bs.split.pos.reset",
+            "Split Position",
+            fmt_pct(st.split_pos),
+            st.split_pos,
+            SPLIT_POS_MIN,
+            SPLIT_POS_MAX,
+            0.01f32,
+            SPLIT_POS_DEFAULT,
+            sp_mod,
+            false,
+            marrow.rect(pad_x, cy + 1.0f32, pad_w, SLIDER_ROW_H - 2.0f32),
+        )
+        if out.reset && sp_mod {
+            set_split_pos(mut st, SPLIT_POS_DEFAULT)
+        } else if out.changed {
+            set_split_pos(mut st, out.value)
+        }
+    }
+    cy += SLIDER_ROW_H
+    if row_visible(cy, 16.0f32, list_r) {
+        let (np, _): (bool, marrow.Interaction) = toggle_row("bs.photo.peek", "Vanilla Peek [\\]", st.peek_sticky, marrow.rect(list_r.x, cy, list_r.w, 16.0f32))
+        if np != st.peek_sticky { set_peek_sticky(mut st, np, peek_held) }
+    }
+    cy += 18.0f32
+
+    // DEPTH OF FIELD
+    if row_visible(cy, 13.0f32, list_r) { draw_section_header("DEPTH OF FIELD", list_r.x, cy, list_r.w, 13.0f32) }
+    cy += 13.0f32
+    if row_visible(cy, 16.0f32, list_r) {
+        let (nd, _): (bool, marrow.Interaction) = toggle_row("bs.fx.dof", "Depth of Field", st.fx.dof, marrow.rect(list_r.x, cy, list_r.w, 16.0f32))
+        if nd != st.fx.dof {
+            st.fx.dof = nd
+            emit_fx(mut st, "dof", nd)
+        }
+    }
+    cy += 16.0f32
+    if row_visible(cy, SLIDER_ROW_H, list_r) {
+        let df: f32 = st.knobs.dof_focus
+        let df_mod: bool = std.f32.abs(df - 12.0f32) > 0.01f32
+        let out: SliderOut = mc_slider(
+            "bs.knob.dof_focus",
+            "bs.knob.dof_focus.reset",
+            "Focus Dist",
+            "${fmt_f32_1(df)} m",
+            df,
+            0.5f32,
+            200.0f32,
+            0.5f32,
+            12.0f32,
+            df_mod,
+            false,
+            marrow.rect(pad_x, cy + 1.0f32, pad_w, SLIDER_ROW_H - 2.0f32),
+        )
+        if out.reset && df_mod {
+            st.knobs.dof_focus = 12.0f32
+            emit_knob(mut st, "dof_focus", 12.0f32)
+        } else if out.changed {
+            st.knobs.dof_focus = out.value
+            emit_knob(mut st, "dof_focus", out.value)
+        }
+    }
+    cy += SLIDER_ROW_H
+    if row_visible(cy, SLIDER_ROW_H, list_r) {
+        let da: f32 = st.knobs.dof_aperture
+        let da_mod: bool = da > 0.0005f32
+        let da_txt: str = if !da_mod { "Auto" } else { fmt_f32_2(da) }
+        let out: SliderOut = mc_slider(
+            "bs.knob.dof_aperture",
+            "bs.knob.dof_aperture.reset",
+            "Aperture",
+            da_txt,
+            da,
+            0.0f32,
+            1.0f32,
+            0.05f32,
+            0.0f32,
+            da_mod,
+            false,
+            marrow.rect(pad_x, cy + 1.0f32, pad_w, SLIDER_ROW_H - 2.0f32),
+        )
+        if out.reset && da_mod {
+            st.knobs.dof_aperture = 0.0f32
+            emit_knob(mut st, "dof_aperture", 0.0f32)
+        } else if out.changed {
+            st.knobs.dof_aperture = out.value
+            emit_knob(mut st, "dof_aperture", out.value)
+        }
+    }
+    cy += SLIDER_ROW_H + 2.0f32
+
+    // SUN / TIME
+    if row_visible(cy, 13.0f32, list_r) { draw_section_header("SUN / TIME", list_r.x, cy, list_r.w, 13.0f32) }
+    cy += 13.0f32
+    if row_visible(cy, 15.0f32, list_r) {
+        let t_ids: [str; 5] = ["bs.time.live", "bs.time.dawn", "bs.time.noon", "bs.time.dusk", "bs.time.night"]
+        let t_lbls: [str; 5] = ["Live", "Dawn", "Noon", "Dusk", "Night"]
+        let t_vals: [f32; 5] = [-1.0f32, 0.0f32, 6000.0f32, 12000.0f32, 18000.0f32]
+        let gap: f32 = 2.0f32
+        let bw_base: f32 = floor_px((pad_w - gap * 4.0f32) / 5.0f32)
+        let bx: f32 = pad_x
+        let ti: u64 = 0u64
+        while ti < 5u64 {
+            let bw: f32 = if ti == 4u64 { max_f(pad_x + pad_w - bx, 6.0f32) } else { bw_base }
+            let tv: f32 = t_vals[ti]
+            let is_sel: bool = if tv < 0.0f32 {
+                st.time_override < 0.0f32
+            } else {
+                st.time_override >= 0.0f32 && std.f32.abs(st.time_override - tv) < 50.0f32
+            }
+            let inter: marrow.Interaction = stone_button(t_ids[ti], t_lbls[ti], marrow.rect(bx, cy, bw, 15.0f32), .Stone, is_sel, true)
+            if inter.clicked {
+                set_time_override(mut st, tv)
+            }
+            bx += bw + gap
+            ti += 1u64
+        }
+    }
+    cy += 17.0f32
+    if row_visible(cy, SLIDER_ROW_H, list_r) {
+        let t_active: bool = st.time_override >= 0.0f32
+        let t_cur: f32 = if t_active { st.time_override } else { 6000.0f32 }
+        let out: SliderOut = mc_slider(
+            "bs.time.slider",
+            "bs.time.slider.reset",
+            "Time",
+            fmt_mc_time_hhmm(st.time_override),
+            t_cur,
+            0.0f32,
+            24000.0f32,
+            100.0f32,
+            6000.0f32,
+            t_active,
+            false,
+            marrow.rect(pad_x, cy + 1.0f32, pad_w, SLIDER_ROW_H - 2.0f32),
+        )
+        if out.reset && t_active {
+            set_time_override(mut st, -1.0f32)
+        } else if out.changed || (!t_active && out.active) {
+            set_time_override(mut st, out.value)
+        }
+    }
+    cy += SLIDER_ROW_H + 2.0f32
+
+    // WEATHER
+    if row_visible(cy, 13.0f32, list_r) { draw_section_header("WEATHER", list_r.x, cy, list_r.w, 13.0f32) }
+    cy += 13.0f32
+    if row_visible(cy, 15.0f32, list_r) {
+        let w_ids: [str; 4] = ["bs.weather.live", "bs.weather.clear", "bs.weather.rain", "bs.weather.storm"]
+        let w_lbls: [str; 4] = ["Live", "Clear", "Rain", "Storm"]
+        let w_vals: [f32; 4] = [-1.0f32, 0.0f32, 0.65f32, 1.0f32]
+        let gap: f32 = 2.0f32
+        let bw_base: f32 = floor_px((pad_w - gap * 3.0f32) / 4.0f32)
+        let bx: f32 = pad_x
+        let wi: u64 = 0u64
+        while wi < 4u64 {
+            let bw: f32 = if wi == 3u64 { max_f(pad_x + pad_w - bx, 6.0f32) } else { bw_base }
+            let wv: f32 = w_vals[wi]
+            let is_sel: bool = if wv < 0.0f32 {
+                st.weather_override < 0.0f32
+            } else {
+                st.weather_override >= 0.0f32 && std.f32.abs(st.weather_override - wv) < 0.02f32
+            }
+            let inter: marrow.Interaction = stone_button(w_ids[wi], w_lbls[wi], marrow.rect(bx, cy, bw, 15.0f32), .Stone, is_sel, true)
+            if inter.clicked {
+                set_weather_override(mut st, wv)
+            }
+            bx += bw + gap
+            wi += 1u64
+        }
+    }
+    cy += 17.0f32
+    if row_visible(cy, SLIDER_ROW_H, list_r) {
+        let w_active: bool = st.weather_override >= 0.0f32
+        let w_cur: f32 = if w_active { st.weather_override } else { 0.0f32 }
+        let w_txt: str = if w_active { fmt_pct(st.weather_override) } else { "Live" }
+        let out: SliderOut = mc_slider(
+            "bs.weather.slider",
+            "bs.weather.slider.reset",
+            "Rain / Wetness",
+            w_txt,
+            w_cur,
+            0.0f32,
+            1.0f32,
+            0.05f32,
+            0.0f32,
+            w_active,
+            false,
+            marrow.rect(pad_x, cy + 1.0f32, pad_w, SLIDER_ROW_H - 2.0f32),
+        )
+        if out.reset && w_active {
+            set_weather_override(mut st, -1.0f32)
+        } else if out.changed || (!w_active && out.active) {
+            set_weather_override(mut st, out.value)
+        }
+    }
+
+    marrow.Ui.pop_clip()
+
+    let hint: str = truncate_to_width("Preview only · world stays unchanged", body.w)
+    draw_text(hint, body.x + 2.0f32, body.y + body.h - 9.0f32, COL_INK_3)
+}
+
+// ---------------------------------------------------------------------------
+// Tab 4: Perf
+// ---------------------------------------------------------------------------
+
+priv fn gpu_pass_denom_and_hottest(gs: GpuStats) -> (i64, u64) {
+    let sum: i64 = 0i64
+    let hot_idx: u64 = 0u64
+    let hot_us: i64 = -1i64
+    let i: u64 = 0u64
+    while i < GPU_PASS_COUNT {
+        let u: i64 = gpu_pass_us(gs, i)
+        if u > 0i64 {
+            // Saturating add guard against absurd host numbers.
+            if sum < 1_000_000_000_000i64 {
+                sum += if u > 1_000_000_000_000i64 { 1_000_000_000_000i64 } else { u }
+            }
+            if u > hot_us {
+                hot_us = u
+                hot_idx = i
+            }
+        }
+        i += 1u64
+    }
+    let denom: i64 = if gs.total_us > sum { gs.total_us } else { sum }
+    (if denom > 0i64 { denom } else { 1i64 }, hot_idx)
+}
+
+priv fn render_tab_perf(mut st: BloodstreamModState, body: marrow.Rect) needs { marrow.Ui, marrow.Save } {
+    if body.w < 40.0f32 || body.h < 96.0f32 {
+        return
+    }
+    let gs: GpuStats = st.gpu_stats
+
+    // 1. Compact recessed summary well (4 crisp rows).
+    let stat_h: f32 = 52.0f32
+    let stat_r: marrow.Rect = marrow.rect(body.x, body.y, body.w, stat_h)
+    draw_recessed_well(stat_r)
+    let sx: f32 = stat_r.x + 5.0f32
+    let sr_x: f32 = stat_r.x + stat_r.w - 5.0f32
+    let mid_x: f32 = floor_px(stat_r.x + stat_r.w * 0.5f32)
+
+    let fps_s: str = if st.fps_ewma > 0.0f32 { fmt_round_u64(st.fps_ewma) } else { "--" }
+    let fms_s: str = if st.frame_ms_ewma > 0.0f32 { "${fmt_f32_2(st.frame_ms_ewma)} ms" } else { "--" }
+    let gpu_s: str = if !gs.valid { "--" } else if gs.total_us < 0i64 { "N/A (Metal)" } else { fmt_us_ms(gs.total_us) }
+    let swap_s: str = fmt_swap_us(gs.swap_us)
+    let emit_s: str = if gs.valid { "${gs.emitters}" } else { "--" }
+    let shd_s: str = if gs.valid { "${gs.shadow_sections} / ${gs.shadow_draws}" } else { "-- / --" }
+
+    let r0_y: f32 = stat_r.y + 4.0f32
+    draw_text("FPS", sx, r0_y, COL_INK_3)
+    draw_text_right_node("bs.perf.fps", fps_s, mid_x - 6.0f32, r0_y, COL_INK)
+    draw_text("Frame", mid_x + 4.0f32, r0_y, COL_INK_3)
+    draw_text_right_node("bs.perf.frame_ms", fms_s, sr_x, r0_y, COL_INK)
+
+    let r1_y: f32 = r0_y + 12.0f32
+    draw_text("GPU Total", sx, r1_y, COL_INK_3)
+    draw_text_right_node("bs.perf.gpu_total", gpu_s, sr_x, r1_y, if gs.total_us < 0i64 { COL_INK_2 } else { COL_OK })
+
+    let r2_y: f32 = r1_y + 12.0f32
+    draw_text("Swap", sx, r2_y, COL_INK_3)
+    draw_text_right_node("bs.perf.swap", swap_s, mid_x - 6.0f32, r2_y, COL_INK_2)
+    draw_text("Emitters", mid_x + 4.0f32, r2_y, COL_INK_3)
+    draw_text_right_node("bs.perf.emitters", emit_s, sr_x, r2_y, COL_INK_2)
+
+    let r3_y: f32 = r2_y + 12.0f32
+    draw_text("Shadow Sec / Draws", sx, r3_y, COL_INK_3)
+    draw_text_right_node("bs.perf.shadow", shd_s, sr_x, r3_y, COL_INK_2)
+
+    // 2. Bottom pinned Corner Profiler HUD toggle.
+    let tog_h: f32 = 18.0f32
+    let tog_y: f32 = body.y + body.h - tog_h
+    let tog_r: marrow.Rect = marrow.rect(body.x, tog_y, body.w, tog_h)
+    draw_recessed_well(tog_r)
+    let (np, _): (bool, marrow.Interaction) = toggle_row(
+        "bs.fx.profiler_hud",
+        "Corner Profiler HUD",
+        st.fx.profiler_hud,
+        marrow.rect(tog_r.x + 1.0f32, tog_r.y + 1.0f32, tog_r.w - 2.0f32, tog_r.h - 2.0f32),
+    )
+    if np != st.fx.profiler_hud {
+        st.fx.profiler_hud = np
+        emit_fx(mut st, "profiler_hud", np)
+    }
+
+    // 3. Per-pass GPU time horizontal pixel bars.
+    let well_y: f32 = stat_r.y + stat_h + 4.0f32
+    let well_h: f32 = max_f(tog_y - 4.0f32 - well_y, 18.0f32)
+    let well_r: marrow.Rect = marrow.rect(body.x, well_y, body.w, well_h)
+    draw_recessed_well(well_r)
+
+    let content_h: f32 = 4.0f32 + PACK_HDR_H + GPU_PASS_COUNT.to_f32() * PERF_ROW_H + 2.0f32
+    let inner_h: f32 = max_f(well_h - 2.0f32, 1.0f32)
+    let need_sb: bool = content_h > inner_h && well_r.w >= 40.0f32
+    let sb_w: f32 = if need_sb { SCROLLBAR_W } else { 0.0f32 }
+    let list_r: marrow.Rect = marrow.rect(well_r.x + 1.0f32, well_r.y + 1.0f32, max_f(well_r.w - 2.0f32 - sb_w, 1.0f32), inner_h)
+
+    let scroll_y: f32 = snap_px(marrow.Ui.scroll_offset("bs.perf.scroll", well_r, content_h, inner_h, PERF_ROW_H))
+    if need_sb {
+        let sb_r: marrow.Rect = marrow.rect(well_r.x + well_r.w - 1.0f32 - sb_w, well_r.y + 1.0f32, sb_w, inner_h)
+        scroll_y = pixel_scrollbar("bs.perf.scrollbar", "bs.perf.scroll", sb_r, scroll_y, content_h, inner_h)
+    }
+
+    let (denom, hot_idx): (i64, u64) = gpu_pass_denom_and_hottest(gs)
+    let lbl_col_w: f32 = min_f(66.0f32, floor_px(list_r.w * 0.36f32))
+    let val_col_w: f32 = min_f(46.0f32, floor_px(list_r.w * 0.28f32))
+    let bar_x: f32 = list_r.x + 4.0f32 + lbl_col_w + 2.0f32
+    let bar_w: f32 = max_f(list_r.x + list_r.w - 4.0f32 - val_col_w - 3.0f32 - bar_x, 0.0f32)
+
+    let cy: f32 = list_r.y + 2.0f32 - scroll_y
+    marrow.Ui.push_clip(list_r)
+    if row_visible(cy, PACK_HDR_H, list_r) {
+        draw_section_header("GPU PASSES", list_r.x, cy, list_r.w, PACK_HDR_H)
+    }
+    cy += PACK_HDR_H
+    let i: u64 = 0u64
+    while i < GPU_PASS_COUNT {
+        if row_visible(cy, PERF_ROW_H, list_r) {
+            let us: i64 = gpu_pass_us(gs, i)
+            let ty: f32 = floor_px(cy + (PERF_ROW_H - FONT_CAP_PX) * 0.5f32)
+            let nm: str = truncate_to_width(gpu_pass_name(i), lbl_col_w)
+            draw_text(nm, list_r.x + 4.0f32, ty, COL_INK_2)
+            if bar_w >= 8.0f32 {
+                let frac: f32 = if us > 0i64 {
+                    std.num.clamp((us.to_f64() / denom.to_f64()).to_f32(), 0.0f32, 1.0f32)
+                } else {
+                    0.0f32
+                }
+                let col: u32 = pass_bar_color(us, i == hot_idx && us > 0i64)
+                draw_pixel_bar(marrow.rect(bar_x, floor_px(cy + 4.0f32), bar_w, 7.0f32), frac, col)
+            }
+            let vt: str = fmt_us_ms(us)
+            draw_text_right(vt, list_r.x + list_r.w - 4.0f32, ty, if us < 0i64 { COL_INK_3 } else { COL_INK })
+        }
+        cy += PERF_ROW_H
+        i += 1u64
+    }
+    marrow.Ui.pop_clip()
+}
+
+// ---------------------------------------------------------------------------
+// Drawer shell (header + fused tabs + active tab body)
+// ---------------------------------------------------------------------------
+
+priv fn render_drawer(
+    mut st: BloodstreamModState,
+    dr: marrow.Rect,
+    vp_w: f32,
+    vp_h: f32,
+    dt: f32,
+    peek_held: bool,
+) needs { marrow.Ui, marrow.Save } {
+    marrow.Ui.r#region("bloodstream.drawer", dr, true)
+    if marrow.Ui.hit_test(dr) {
+        marrow.Ui.capture_mouse()
+    }
+    draw_panel_notched(dr, vp_w, vp_h)
+
+    let tip: str = ""
+    let ix: f32 = dr.x + 6.0f32
+    let iw: f32 = max_f(dr.w - 12.0f32, 16.0f32)
+    let hy: f32 = dr.y + 5.0f32
+
+    // Header Row 1: emblem + BLOODSTREAM + compact FPS/GPU readout + [X] close.
+    let close_sz: f32 = 13.0f32
+    let close_r: marrow.Rect = marrow.rect(ix + iw - close_sz, hy, close_sz, close_sz)
+    draw_pixel_drop(ix, hy + 3.0f32)
+    let title_x: f32 = ix + 8.0f32
+    let title_max: f32 = max_f(close_r.x - title_x - 4.0f32, 0.0f32)
+    let title_s: str = truncate_to_width("BLOODSTREAM", title_max)
+    draw_text(title_s, title_x, hy + 3.0f32, COL_INK)
+
+    let title_end: f32 = title_x + ui_measure(title_s) + 6.0f32
+    let stat_right: f32 = close_r.x - 4.0f32
+    let stat_avail: f32 = stat_right - title_end
+    if stat_avail >= 24.0f32 {
+        let fps_part: str = if st.fps_ewma > 0.0f32 { "${fmt_round_u64(st.fps_ewma)}fps" } else { "--fps" }
+        let full_stat: str = if st.gpu_stats.total_us >= 0i64 {
+            "${fps_part} · ${fmt_us_ms_bare(st.gpu_stats.total_us)}ms"
+        } else {
+            fps_part.clone()
+        }
+        let disp_stat: str = if ui_measure(full_stat) <= stat_avail {
+            full_stat
+        } else {
+            truncate_to_width(fps_part, stat_avail)
+        }
+        draw_text_right_node("bs.header.fps", disp_stat, stat_right, hy + 3.0f32, COL_INK_2)
+    }
+
+    let close_i: marrow.Interaction = icon_x_button("bs.close", "Close", close_r)
+    if close_i.hovered {
+        tip = "Close drawer (B / Esc)"
+    }
+
+    // Header Row 2: active shader name + right-aligned profile (or PEEK status).
+    let r2_y: f32 = hy + 15.0f32
+    let badge_s: str = if st.peek_sent { "PEEK" } else { profile_name(st.profile) }
+    let badge_col: u32 = if st.peek_sent { COL_WARN } else { COL_INK_3 }
+    let badge_w: f32 = ui_measure(badge_s)
+    let act_name: str = selection_display_name(st, st.active)
+    let act_full: str = if st.preview_active { "Preview: ${act_name}" } else { act_name }
+    let act_max: f32 = max_f(iw - badge_w - 6.0f32, 0.0f32)
+    let act_disp: str = truncate_to_width(act_full, act_max)
+    draw_text_node("bs.header.active", act_disp, ix, r2_y, if st.preview_active { COL_WARN } else { COL_INK_2 })
+    if iw > badge_w + 20.0f32 {
+        draw_text_right(badge_s, ix + iw, r2_y, badge_col)
+    }
+
+    // Header Row 3: 5-button compact quality strip (Flash / Pulse / Artery / Crimson / Ultra).
+    let q_y: f32 = hy + 27.0f32
+    let q_h: f32 = 14.0f32
+    let narrow: bool = iw < 190.0f32
+    let q_wts: [u32; 5] = if narrow { [1u32, 1u32, 1u32, 1u32, 1u32] } else { [38u32, 38u32, 43u32, 49u32, 40u32] }
+    let q_tot: u32 = if narrow { 5u32 } else { 208u32 }
+    let q_gap: f32 = 2.0f32
+    let q_avail: f32 = max_f(iw - q_gap * 4.0f32, 0.0f32)
+    let qx: f32 = ix
+    let qi: u32 = 0u32
+    while qi < PROFILE_COUNT {
+        let qw: f32 = if qi == 4u32 {
+            max_f(ix + iw - qx, 6.0f32)
+        } else {
+            max_f(floor_px(q_avail * q_wts[qi.to_u64()].to_f32() / q_tot.to_f32()), 6.0f32)
+        }
+        let qr: marrow.Rect = marrow.rect(qx, q_y, qw, q_h)
+        let is_sel: bool = st.profile == qi
+        let lbl: str = profile_chip_label(qi, narrow)
+        let inter: marrow.Interaction = stone_button("bs.profile.${qi}", lbl, qr, .Stone, is_sel, true)
+        if is_sel && qw >= 8.0f32 {
+            // Subtle 2 px crimson left indicator inside the selected quality button.
+            fill_rect(qr.x + 1.0f32, qr.y + 1.0f32, 2.0f32, qr.h - 2.0f32, COL_RED)
+        }
+        if inter.clicked {
+            set_profile(mut st, qi)
+        }
+        if inter.hovered {
+            tip = "${profile_name(qi)}\n${profile_summary(qi)}"
+        }
+        qx += qw + q_gap
+        qi += 1u32
+    }
+
+    // 5 physically fused beveled stone tabs.
+    let tab_y: f32 = q_y + q_h + 4.0f32
+    let tab_h: f32 = 18.0f32
+    let tab_ids: [str; 5] = ["bs.tab.packs", "bs.tab.tune", "bs.tab.fx", "bs.tab.photo", "bs.tab.perf"]
+    let tab_lbls: [str; 5] = ["Packs", "Tune", "FX", "Photo", "Perf"]
+    let tab_wts: [u32; 5] = [5u32, 4u32, 3u32, 5u32, 4u32]
+    let next_tab: u32 = fused_tab_bar(
+        tab_ids,
+        tab_lbls,
+        tab_wts,
+        st.active_tab,
+        marrow.rect(ix, tab_y, iw, tab_h),
+        dr.x + 3.0f32,
+        max_f(dr.w - 6.0f32, 1.0f32),
+    )
+    if next_tab != st.active_tab {
+        if st.active_tab == TAB_PACKS {
+            if st.search_focused {
+                st.search_focused = false
+                marrow.Ui.set_focus(0u64)
+            }
+            revert_preview(mut st)
+        }
+        st.active_tab = next_tab
+    }
+
+    // Active tab body.
+    let body_y: f32 = tab_y + tab_h + 4.0f32
+    let body_h: f32 = max_f(dr.y + dr.h - 6.0f32 - body_y, 0.0f32)
+    let body: marrow.Rect = marrow.rect(ix, body_y, iw, body_h)
+    if st.active_tab == TAB_PACKS {
+        render_tab_packs(mut st, body, dt, peek_held, mut tip)
+    } else {
+        st.search_focused = false
+        if st.active_tab == TAB_TUNE {
+            render_tab_tune(mut st, body)
+        } else if st.active_tab == TAB_FX {
+            render_tab_fx(mut st, body, mut tip)
+        } else if st.active_tab == TAB_PHOTO {
+            render_tab_photo(mut st, body, peek_held)
+        } else {
+            render_tab_perf(mut st, body)
+        }
+    }
+
+    if close_i.clicked {
+        set_drawer_open(mut st, false)
+        return
+    }
+
+    if !tip.is_empty() {
+        marrow.Ui.tooltip("bs.tooltip", tip)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Minimalist live HUD overlays
+// ---------------------------------------------------------------------------
+
+priv fn render_split_overlay(
+    mut st: BloodstreamModState,
+    vp_w: f32,
+    vp_h: f32,
+    right_limit: f32,
+) needs { marrow.Ui, marrow.Input, marrow.Save } {
+    if vp_w < 64.0f32 || vp_h < 40.0f32 {
+        return
+    }
+    let pos: f32 = std.num.clamp(if std.f32.is_finite(st.split_pos) { st.split_pos } else { SPLIT_POS_DEFAULT }, SPLIT_POS_MIN, SPLIT_POS_MAX)
+    let sx: f32 = snap_px(pos * vp_w)
+
+    // Draggable vertical divider when the drawer is open (outside the drawer rect).
+    if st.drawer_open && right_limit >= 24.0f32 {
+        let hw: f32 = 12.0f32
+        let hx: f32 = std.num.clamp(sx - 6.0f32, 0.0f32, max_f(right_limit - hw, 0.0f32))
+        let hr: marrow.Rect = marrow.rect(hx, 0.0f32, hw, vp_h)
+        let inter: marrow.Interaction = marrow.Ui.sense_ex("bs.split.divider", marrow.UiRole.Slider, "Split Divider", pos, false, true, hr)
+        let (mx, _my): (f32, f32) = marrow.Input.mouse_pos()
+        let lmb: bool = (marrow.Input.mouse_buttons() & 1u32) != 0u32
+        if inter.held || (st.split_dragging && lmb) {
+            st.split_dragging = true
+            marrow.Ui.capture_mouse()
+            if std.f32.is_finite(mx) {
+                let raw_p: f32 = std.num.clamp(mx / vp_w, SPLIT_POS_MIN, SPLIT_POS_MAX)
+                let snapped_p: f32 = std.f32.floor(raw_p * 100.0f32 + 0.5f32) * 0.01f32
+                set_split_pos(mut st, snapped_p)
+                sx = snap_px(st.split_pos * vp_w)
+            }
+        } else if !lmb {
+            st.split_dragging = false
+        }
+        if inter.hovered {
+            marrow.Ui.capture_mouse()
+        }
+        // Subtle 1 px divider line + crisp 5x18 beveled stone grip in the open viewport.
+        if sx >= 3.0f32 && sx <= right_limit - 3.0f32 {
+            let line_col: u32 = if inter.hovered || st.split_dragging { COL_INK } else { 0xF2F2EF99u32 }
+            fill_rect(sx, 0.0f32, 1.0f32, vp_h, line_col)
+            let gy: f32 = floor_px((vp_h - 18.0f32) * 0.5f32)
+            let gr: marrow.Rect = marrow.rect(sx - 2.0f32, gy, 5.0f32, 18.0f32)
+            stroke_rect(gr, if inter.hovered || st.split_dragging { COL_INK } else { COL_OUTLINE })
+            draw_bevel_box(marrow.rect(gr.x + 1.0f32, gr.y + 1.0f32, 3.0f32, 16.0f32), COL_THUMB, COL_THUMB_HI, COL_THUMB_LO)
+        }
+    } else {
+        st.split_dragging = false
+    }
+
+    // Two tiny sharp-cornered translucent plates flanking the split line near the top.
+    let plate_h: f32 = 13.0f32
+    let top_y: f32 = 8.0f32
+    let max_r: f32 = min_f(right_limit, vp_w - 4.0f32)
+    if max_r < 40.0f32 {
+        return
+    }
+
+    let left_txt: str = "VANILLA"
+    let lw: f32 = snap_px(ui_measure(left_txt) + 8.0f32)
+    let lx: f32 = std.num.clamp(sx - 6.0f32 - lw, 4.0f32, max_f(4.0f32, max_r - lw))
+    let drew_left: bool = false
+    if lx + lw <= max_r && top_y + plate_h <= vp_h {
+        let lr: marrow.Rect = marrow.rect(lx, top_y, lw, plate_h)
+        draw_hud_plate(lr, COL_HUD_BG, 0u32)
+        draw_text_node("bs.split.label.left", left_txt, lx + 4.0f32, center_text_y(lr), COL_INK_2)
+        drew_left = true
+    }
+
+    let raw_right: str = ascii_upper(selection_display_name(st, st.active))
+    let right_txt: str = truncate_to_width(raw_right, min_f(140.0f32, max_f(max_r - 16.0f32, 12.0f32)))
+    let rw: f32 = snap_px(ui_measure(right_txt) + 8.0f32)
+    if !right_txt.is_empty() && rw + 4.0f32 <= max_r {
+        let rx: f32 = std.num.clamp(sx + 6.0f32, 4.0f32, max_r - rw)
+        let ry: f32 = if drew_left && rx < lx + lw + 2.0f32 { top_y + plate_h + 2.0f32 } else { top_y }
+        if ry + plate_h <= vp_h {
+            let rr: marrow.Rect = marrow.rect(rx, ry, rw, plate_h)
+            draw_hud_plate(rr, COL_HUD_BG, 0u32)
+            draw_text_node("bs.split.label.right", right_txt, rx + 4.0f32, center_text_y(rr), COL_INK)
+        }
+    }
+}
+
+priv fn render_profiler_hud(st: BloodstreamModState, vp_w: f32, vp_h: f32, right_limit: f32) needs { marrow.Ui } {
+    let max_w: f32 = min_f(138.0f32, right_limit - 10.0f32)
+    if max_w < 72.0f32 || vp_h < 32.0f32 {
+        return
+    }
+    let gs: GpuStats = st.gpu_stats
+    let fps_s: str = if st.fps_ewma > 0.0f32 { "${fmt_round_u64(st.fps_ewma)} FPS" } else { "-- FPS" }
+    let gpu_s: str = if gs.total_us < 0i64 { "GPU N/A" } else { "GPU ${fmt_us_ms(gs.total_us)}" }
+    let head_s: str = truncate_to_width("${fps_s} · ${gpu_s}", max_w - 10.0f32)
+
+    // Pick top 4 slowest passes when GPU timestamps are available.
+    let top_idx: [u64; 4] = [0u64; 4]
+    let top_us: [i64; 4] = [-1i64; 4]
+    let top_n: u64 = 0u64
+    if gs.valid && gs.total_us >= 0i64 {
+        let i: u64 = 0u64
+        while i < GPU_PASS_COUNT {
+            let u: i64 = gpu_pass_us(gs, i)
+            if u > 0i64 {
+                let pos: u64 = top_n
+                while pos > 0u64 && u > top_us[pos - 1u64] {
+                    if pos < 4u64 {
+                        top_us[pos] = top_us[pos - 1u64]
+                        top_idx[pos] = top_idx[pos - 1u64]
+                    }
+                    pos -= 1u64
+                }
+                if pos < 4u64 {
+                    top_us[pos] = u
+                    top_idx[pos] = i
+                    if top_n < 4u64 {
+                        top_n += 1u64
+                    }
+                }
+            }
+            i += 1u64
+        }
+    }
+
+    let ph: f32 = if top_n > 0u64 { 18.0f32 + top_n.to_f32() * 10.0f32 + 2.0f32 } else { 15.0f32 }
+    if 6.0f32 + ph > vp_h || 6.0f32 + max_w > vp_w {
+        return
+    }
+    let pr: marrow.Rect = marrow.rect(6.0f32, 6.0f32, max_w, ph)
+    marrow.Ui.r#region("bloodstream.profiler", pr, true)
+    draw_hud_plate(pr, COL_HUD_BG, COL_HUD_RIM)
+    draw_text_node("bs.profiler.summary", head_s, pr.x + 5.0f32, pr.y + 4.0f32, COL_INK)
+
+    if top_n > 0u64 {
+        let (denom, hot_idx): (i64, u64) = gpu_pass_denom_and_hottest(gs)
+        let lbl_w: f32 = 34.0f32
+        let val_w: f32 = 26.0f32
+        let bx: f32 = pr.x + 5.0f32 + lbl_w + 2.0f32
+        let bw: f32 = max_f(pr.x + pr.w - 5.0f32 - val_w - 2.0f32 - bx, 0.0f32)
+        let k: u64 = 0u64
+        while k < top_n {
+            let ry: f32 = pr.y + 16.0f32 + k.to_f32() * 10.0f32
+            let pidx: u64 = top_idx[k]
+            let u: i64 = top_us[k]
+            draw_text(gpu_pass_short_name(pidx), pr.x + 5.0f32, ry, COL_INK_2)
+            if bw >= 8.0f32 {
+                let frac: f32 = std.num.clamp((u.to_f64() / denom.to_f64()).to_f32(), 0.0f32, 1.0f32)
+                draw_pixel_bar(marrow.rect(bx, ry + 1.0f32, bw, 5.0f32), frac, pass_bar_color(u, pidx == hot_idx))
+            }
+            draw_text_right(fmt_us_ms_bare(u), pr.x + pr.w - 5.0f32, ry, COL_INK)
+            k += 1u64
+        }
+    }
+}
+
+priv fn render_toast(st: BloodstreamModState, vp_w: f32, vp_h: f32, center_span: f32) needs { marrow.Ui } {
+    if st.toast_title.is_empty() || vp_w < 64.0f32 || vp_h < 48.0f32 {
+        return
+    }
+    let span: f32 = if center_span >= 80.0f32 { center_span } else { vp_w }
+    let full: str = if st.toast_sub.is_empty() {
+        st.toast_title.clone()
+    } else {
+        "${st.toast_title} · ${st.toast_sub}"
+    }
+    let max_tw: f32 = max_f(min_f(span - 20.0f32, 280.0f32), 20.0f32)
+    let disp: str = truncate_to_width(full, max_tw)
+    let tw: f32 = ui_measure(disp)
+    let pw: f32 = snap_px(tw + 14.0f32)
+    let ph: f32 = 16.0f32
+    let px: f32 = std.num.clamp(floor_px((span - pw) * 0.5f32), 4.0f32, max_f(4.0f32, vp_w - pw - 4.0f32))
+    let py: f32 = if st.split { 26.0f32 } else { 10.0f32 }
+    if px + pw > vp_w || py + ph > vp_h {
+        return
+    }
+    let pr: marrow.Rect = marrow.rect(px, py, pw, ph)
+    draw_hud_plate(pr, COL_HUD_BG_TOAST, COL_HUD_RIM)
+    fill_rect(pr.x + 2.0f32, pr.y + 2.0f32, 2.0f32, pr.h - 4.0f32, COL_RED)
+    draw_text_node("bs.toast", disp, pr.x + 8.0f32, center_text_y(pr), COL_INK)
+}
+
+/// Renders all active Bloodstream 2D UI (overlays and right-docked drawer).
+/// Emits zero `marrow.Ui` draws and zero `cfg_set` calls when closed and all overlays are off.
+pub fn render_hud_state(mut st: BloodstreamModState) needs { marrow.Core, marrow.Ui, marrow.Input, marrow.Save } {
+    let has_toast: bool = st.toast_timer > 0.0f32
+    if !st.drawer_open && !st.split && !st.fx.profiler_hud && !has_toast {
+        return
+    }
+    let raw_dt: f32 = marrow.Core.dt()
+    let dt: f32 = if std.f32.is_finite(raw_dt) && raw_dt > 0.0f32 { raw_dt } else { 0.0f32 }
+    if has_toast {
+        let dec: f32 = min_f(dt, 5.0f32)
+        st.toast_timer = if st.toast_timer > dec { st.toast_timer - dec } else { 0.0f32 }
+    }
+    if st.hud_hidden {
+        return
+    }
+    let show_toast: bool = st.toast_timer > 0.0f32
+    if !st.drawer_open && !st.split && !st.fx.profiler_hud && !show_toast {
+        return
+    }
+
+    let (raw_w, raw_h): (f32, f32) = marrow.Ui.viewport()
+    if !std.f32.is_finite(raw_w) || !std.f32.is_finite(raw_h) || raw_w < 64.0f32 || raw_h < 80.0f32 {
+        return
+    }
+    let vp_w: f32 = floor_px(raw_w)
+    let vp_h: f32 = floor_px(raw_h)
+    st.view_w = vp_w
+    st.view_h = vp_h
+
+    let dr: marrow.Rect = compute_drawer_rect(vp_w, vp_h)
+    let world_right: f32 = if st.drawer_open { max_f(dr.x - 4.0f32, 0.0f32) } else { vp_w }
+
+    if st.split {
+        render_split_overlay(mut st, vp_w, vp_h, world_right)
+    }
+    if st.fx.profiler_hud {
+        render_profiler_hud(st, vp_w, vp_h, world_right)
+    }
+    if show_toast {
+        render_toast(st, vp_w, vp_h, world_right)
+    }
+    if st.drawer_open {
+        let peek_held: bool = !st.search_focused
+            && marrow.Input.key_down(marrow.KEY_BACKSLASH)
+            && !marrow.Ui.gui_screen_open()
+        render_drawer(mut st, dr, vp_w, vp_h, dt, peek_held)
+    }
+}

@@ -1,6 +1,7 @@
 namespace bloodstream
 
-// Thin forwarders to Tier-3 `gpu` filesystem shaderpack helpers.
+// Thin forwarders to Tier-3 `gpu` filesystem shaderpack and Look helpers.
+// Legacy OpenGL forwarders are intentionally omitted on Minecraft 26.4.1 (Renderpearl / MRHI).
 
 /// Returns `true` when `path` is an unpacked directory containing a `shaders/` subdirectory.
 pub fn is_shaderpack_folder(path: str) -> bool needs { std.sys.Fs } {
@@ -78,14 +79,6 @@ pub fn register_shaderpacks_dir(
     gpu.register_shaderpacks_dir(mut st, game_dir, dim_id)
 }
 
-/// Compiles or loads cached native Tier-A GL programs for `g`.
-pub fn ensure_programs(
-    mut st: gpu.ShaderHostState,
-    mut g: gpu.GpuPipeline,
-) needs { gl_api.GlDispatch, std.sys.Fs } {
-    gpu.ensure_programs(mut st, mut g)
-}
-
 /// Scans `<game_dir>/shaderpacks/` lazily for the active dimension of `st`.
 pub fn bs_autoscan_shaderpacks_dir(mut st: gpu.ShaderHostState, game_dir: str) -> u32 needs { std.sys.Fs } {
     gpu.bs_autoscan_shaderpacks_dir(mut st, game_dir)
@@ -159,18 +152,4 @@ pub fn bs_has_zip_local_magic(path: str, file_size: u64) -> bool needs { std.sys
 /// Reads a regular file up to `max_bytes`, returning `.None` for directories, non-regular entries, or oversized files.
 pub fn pl_fs_read_regular(p: str, max_bytes: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
     gpu.pl_fs_read_regular(p, max_bytes)
-}
-
-/// Compiles, upgrades, and initializes a shaderpack from either a `.zip` archive or unpacked folder.
-pub fn sh_activate_shaderpack_path_gpu(
-    mut st: gpu.ShaderHostState,
-    name: str,
-    path: str,
-    dim_id: i32,
-    opts: gpu.ShaderPackOptions,
-    upgrade_cfg: gpu.CoreUpgradeConfig,
-    view_w: u32,
-    view_h: u32,
-) -> Result<u32, gpu.StageDiagnostic> needs { gl_api.GlDispatch, std.sys.Fs } {
-    gpu.sh_activate_shaderpack_path_gpu(mut st, name, path, dim_id, opts, upgrade_cfg, view_w, view_h)
 }

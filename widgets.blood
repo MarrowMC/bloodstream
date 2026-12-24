@@ -1,0 +1,905 @@
+namespace bloodstream
+
+// Authentic Minecraft neutral-deepslate pixel-art UI primitives built strictly
+// on `marrow.Ui` (SDK v3). Zero border radius, integer pixel snapping, single
+// top-left light source, Mojangles Regular (never bold), and one crimson accent.
+
+// --- Neutral deepslate palette (0xRRGGBBAA, strictly achromatic) ---
+priv const COL_OUTLINE: u32 = 0x060606FFu32
+priv const COL_DROP_SHADOW: u32 = 0x00000088u32
+priv const COL_PANEL: u32 = 0x222222FFu32
+priv const COL_PANEL_TROUGH: u32 = 0x171717FFu32
+priv const COL_PANEL_HI: u32 = 0x3E3E3EFFu32
+priv const COL_PANEL_LO: u32 = 0x121212FFu32
+
+priv const COL_WELL: u32 = 0x141414FFu32
+priv const COL_WELL_LO: u32 = 0x090909FFu32
+priv const COL_WELL_HI: u32 = 0x383838FFu32
+
+priv const COL_INPUT_BG: u32 = 0x101010FFu32
+priv const COL_INPUT_BORDER: u32 = 0x4A4A4AFFu32
+priv const COL_INPUT_HOVER: u32 = 0x787878FFu32
+
+priv const COL_BTN: u32 = 0x343434FFu32
+priv const COL_BTN_HOVER: u32 = 0x444444FFu32
+priv const COL_BTN_PRESS: u32 = 0x2A2A2AFFu32
+priv const COL_BTN_SEL: u32 = 0x424242FFu32
+priv const COL_BTN_HI: u32 = 0x5C5C5CFFu32
+priv const COL_BTN_SEL_HI: u32 = 0x6E6E6EFFu32
+priv const COL_BTN_LO: u32 = 0x1A1A1AFFu32
+priv const COL_BTN_OFF: u32 = 0x242424FFu32
+priv const COL_BTN_OFF_HI: u32 = 0x383838FFu32
+
+priv const COL_TAB_OFF: u32 = 0x191919FFu32
+priv const COL_TAB_OFF_HOVER: u32 = 0x292929FFu32
+priv const COL_TAB_OFF_HI: u32 = 0x303030FFu32
+priv const COL_TAB_OFF_LO: u32 = 0x0E0E0EFFu32
+
+// --- Single brand accent (Marrow crimson) ---
+priv const COL_RED: u32 = 0xB81D34FFu32
+priv const COL_RED_HOVER: u32 = 0xCF253EFFu32
+priv const COL_RED_HI: u32 = 0xEA5269FFu32
+priv const COL_RED_LO: u32 = 0x610C19FFu32
+
+// --- List rows, sliders, scrollbars ---
+priv const COL_ROW_HOVER: u32 = 0x242424FFu32
+priv const COL_ROW_ACTIVE: u32 = 0x2E2225FFu32
+priv const COL_ROW_PREVIEW: u32 = 0x2A261EFFu32
+priv const COL_RULE: u32 = 0x282828FFu32
+
+priv const COL_TRACK_BG: u32 = 0x0E0E0EFFu32
+priv const COL_TRACK_FILL: u32 = 0x3A3A3AFFu32
+priv const COL_TRACK_FILL_MOD: u32 = 0x525252FFu32
+priv const COL_TRACK_NOTCH: u32 = 0x262626FFu32
+priv const COL_TRACK_DEF: u32 = 0x686868FFu32
+priv const COL_THUMB: u32 = 0x4A4A4AFFu32
+priv const COL_THUMB_HOVER: u32 = 0x5E5E5EFFu32
+priv const COL_THUMB_HI: u32 = 0x787878FFu32
+priv const COL_THUMB_LO: u32 = 0x242424FFu32
+
+priv const COL_SB_TRACK: u32 = 0x0C0C0CFFu32
+priv const COL_SB_THUMB: u32 = 0x343434FFu32
+priv const COL_SB_HOVER: u32 = 0x4A4A4AFFu32
+priv const COL_SB_DRAG: u32 = 0x5C5C5CFFu32
+
+// --- Warm-bone ink & calm semantic status ---
+priv const COL_INK: u32 = 0xF2F2EFFFu32
+priv const COL_INK_2: u32 = 0xB5B5B0FFu32
+priv const COL_INK_3: u32 = 0x80807CFFu32
+priv const COL_OK: u32 = 0x6BD586FFu32
+priv const COL_WARN: u32 = 0xF2CF76FFu32
+priv const COL_DANGER: u32 = 0xF17471FFu32
+
+// --- Translucent Jade/F3 HUD overlay plates ---
+priv const COL_HUD_BG: u32 = 0x100A12D1u32
+priv const COL_HUD_BG_TOAST: u32 = 0x100A12DCu32
+priv const COL_HUD_RIM: u32 = 0x3E3E3EFFu32
+
+priv const FONT_CAP_PX: f32 = 7.0f32
+priv const MIN_SCROLL_THUMB: f32 = 14.0f32
+priv const SCROLLBAR_W: f32 = 7.0f32
+
+/// Visual style variant for `stone_button`.
+@derive(Copy, Eq)
+priv enum BtnKind {
+    Stone
+    Primary
+    AccentSelected
+}
+
+/// Snaps a finite `f32` to the nearest integer logical GUI pixel (`0.0` if non-finite).
+priv fn snap_px(v: f32) -> f32 {
+    if !std.f32.is_finite(v) {
+        0.0f32
+    } else {
+        std.f32.floor(v + 0.5f32)
+    }
+}
+
+priv fn floor_px(v: f32) -> f32 {
+    if !std.f32.is_finite(v) {
+        0.0f32
+    } else {
+        std.f32.floor(v)
+    }
+}
+
+priv fn max_f(a: f32, b: f32) -> f32 {
+    if a >= b { a } else { b }
+}
+
+priv fn min_f(a: f32, b: f32) -> f32 {
+    if a <= b { a } else { b }
+}
+
+priv fn snap_rect(r: marrow.Rect) -> marrow.Rect {
+    let x: f32 = snap_px(r.x)
+    let y: f32 = snap_px(r.y)
+    let w: f32 = max_f(snap_px(r.w), 0.0f32)
+    let h: f32 = max_f(snap_px(r.h), 0.0f32)
+    marrow.Rect { x, y, w, h }
+}
+
+priv fn ui_measure(s: str) -> f32 needs { marrow.Ui } {
+    if s.is_empty() {
+        return 0.0f32
+    }
+    let w: f32 = marrow.Ui.measure_text(s, 0u8, 1.0f32, 0u8)
+    if std.f32.is_finite(w) && w > 0.0f32 { w } else { 0.0f32 }
+}
+
+priv fn utf8_floor(raw: [u8], pos: u64) -> u64 {
+    let p: u64 = if pos > raw.len() { raw.len() } else { pos }
+    while p > 0u64 && p < raw.len() && (raw[p] & 0xC0u8) == 0x80u8 {
+        p -= 1u64
+    }
+    p
+}
+
+priv fn utf8_next(raw: [u8], pos: u64) -> u64 {
+    let n: u64 = raw.len()
+    if pos >= n {
+        return n
+    }
+    let p: u64 = pos + 1u64
+    while p < n && (raw[p] & 0xC0u8) == 0x80u8 {
+        p += 1u64
+    }
+    p
+}
+
+/// Truncates `s` on UTF-8 boundaries to fit within `max_w` logical pixels, appending `".."`.
+pub fn truncate_to_width(s: str, max_w: f32) -> str needs { marrow.Ui } {
+    if !std.f32.is_finite(max_w) || !(max_w > 0.0f32) || s.is_empty() {
+        return ""
+    }
+    if ui_measure(s) <= max_w {
+        return s.clone()
+    }
+    let raw: [u8] = s
+    let ell_w: f32 = ui_measure("..")
+    let use_ell: bool = max_w > ell_w + 4.0f32
+    let budget: f32 = if use_ell { max_w - ell_w } else { max_w }
+    let lo: u64 = 0u64
+    let hi: u64 = raw.len()
+    while lo < hi {
+        let mid_raw: u64 = lo + (hi - lo + 1u64) / 2u64
+        let mid: u64 = utf8_floor(raw, mid_raw)
+        let probe: u64 = if mid <= lo { utf8_next(raw, lo) } else { mid }
+        let seg: str = s[0u64..probe].clone()
+        if ui_measure(seg) <= budget {
+            lo = probe
+        } else {
+            hi = utf8_floor(raw, probe - 1u64)
+        }
+    }
+    if !use_ell || lo == 0u64 {
+        return s[0u64..lo].clone()
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(lo + 2u64)
+    out.push_str(s[0u64..lo])
+    out.push_str("..")
+    bytes_into_str(out)
+}
+
+/// Emits a sharp, integer-snapped solid rectangle (`radius_px = 0`).
+priv fn fill_rect(x: f32, y: f32, w: f32, h: f32, rgba: u32) needs { marrow.Ui } {
+    if !std.f32.is_finite(x) || !std.f32.is_finite(y) || !std.f32.is_finite(w) || !std.f32.is_finite(h) {
+        return
+    }
+    if (rgba & 0xFFu32) == 0u32 {
+        return
+    }
+    let sx: f32 = snap_px(x)
+    let sy: f32 = snap_px(y)
+    let sw: f32 = snap_px(w)
+    let sh: f32 = snap_px(h)
+    if sw < 1.0f32 || sh < 1.0f32 {
+        return
+    }
+    marrow.Ui.surface(
+        marrow.Rect { x: sx, y: sy, w: sw, h: sh },
+        marrow.SurfaceStyle {
+            mode: marrow.SURF_SOLID_RECT
+            rgba0: rgba
+            rgba1: 0u32
+            radius_px: 0u8
+            border_half_px: 0u8
+            uv: (0u16, 0u16, 0u16, 0u16)
+            aux: (0u8, 0u8, 0u8, 0u8)
+            flags: 0u8
+        },
+    )
+}
+
+/// Emits a crisp 1 px integer-snapped perimeter border without filling the interior.
+priv fn stroke_rect(r: marrow.Rect, rgba: u32) needs { marrow.Ui } {
+    if !std.f32.is_finite(r.x) || !std.f32.is_finite(r.y) || !std.f32.is_finite(r.w) || !std.f32.is_finite(r.h) {
+        return
+    }
+    if (rgba & 0xFFu32) == 0u32 {
+        return
+    }
+    let sr: marrow.Rect = snap_rect(r)
+    if sr.w < 1.0f32 || sr.h < 1.0f32 {
+        return
+    }
+    marrow.Ui.surface(
+        sr,
+        marrow.SurfaceStyle {
+            mode: marrow.SURF_SOLID_RECT
+            rgba0: 0u32
+            rgba1: rgba
+            radius_px: 0u8
+            border_half_px: 2u8
+            uv: (0u16, 0u16, 0u16, 0u16)
+            aux: (0u8, 0u8, 0u8, 0u8)
+            flags: marrow.SURF_FLAG_BORDER | marrow.SURF_FLAG_BORDER_ONLY
+        },
+    )
+}
+
+/// Draws a filled box with a 1 px directional bevel (top-left `tl`, bottom-right `br`).
+priv fn draw_bevel_box(r: marrow.Rect, fill: u32, tl: u32, br: u32) needs { marrow.Ui } {
+    let sr: marrow.Rect = snap_rect(r)
+    if sr.w < 1.0f32 || sr.h < 1.0f32 {
+        return
+    }
+    fill_rect(sr.x, sr.y, sr.w, sr.h, fill)
+    if sr.w < 2.0f32 || sr.h < 2.0f32 {
+        return
+    }
+    fill_rect(sr.x, sr.y, sr.w - 1.0f32, 1.0f32, tl)
+    fill_rect(sr.x, sr.y + 1.0f32, 1.0f32, sr.h - 2.0f32, tl)
+    fill_rect(sr.x, sr.y + sr.h - 1.0f32, sr.w, 1.0f32, br)
+    fill_rect(sr.x + sr.w - 1.0f32, sr.y, 1.0f32, sr.h - 1.0f32, br)
+}
+
+/// Draws an authentic Minecraft 9-slice raised deepslate panel with stepped 1 px
+/// notched corners, 1 px `#060606` outer outline, and 2 px `#3e3e3e`/`#121212` bevels.
+priv fn draw_panel_notched(r: marrow.Rect, vp_w: f32, vp_h: f32) needs { marrow.Ui } {
+    let sr: marrow.Rect = snap_rect(r)
+    if sr.w < 8.0f32 || sr.h < 8.0f32 {
+        return
+    }
+    // Directional down-right 2 px shadow (kept strictly inside the viewport).
+    if sr.x + sr.w + 2.0f32 <= vp_w && sr.y + sr.h + 2.0f32 <= vp_h {
+        fill_rect(sr.x + 2.0f32, sr.y + sr.h, sr.w, 2.0f32, COL_DROP_SHADOW)
+        fill_rect(sr.x + sr.w, sr.y + 2.0f32, 2.0f32, sr.h - 2.0f32, COL_DROP_SHADOW)
+    }
+    // Outer 1 px stepped-corner outline.
+    fill_rect(sr.x + 1.0f32, sr.y, sr.w - 2.0f32, 1.0f32, COL_OUTLINE)
+    fill_rect(sr.x + 1.0f32, sr.y + sr.h - 1.0f32, sr.w - 2.0f32, 1.0f32, COL_OUTLINE)
+    fill_rect(sr.x, sr.y + 1.0f32, 1.0f32, sr.h - 2.0f32, COL_OUTLINE)
+    fill_rect(sr.x + sr.w - 1.0f32, sr.y + 1.0f32, 1.0f32, sr.h - 2.0f32, COL_OUTLINE)
+    // Main panel face.
+    fill_rect(sr.x + 1.0f32, sr.y + 1.0f32, sr.w - 2.0f32, sr.h - 2.0f32, COL_PANEL)
+    // 2 px top-left highlight bevel.
+    fill_rect(sr.x + 1.0f32, sr.y + 1.0f32, sr.w - 3.0f32, 2.0f32, COL_PANEL_HI)
+    fill_rect(sr.x + 1.0f32, sr.y + 3.0f32, 2.0f32, sr.h - 5.0f32, COL_PANEL_HI)
+    // 2 px bottom-right shadow bevel.
+    fill_rect(sr.x + 2.0f32, sr.y + sr.h - 3.0f32, sr.w - 3.0f32, 2.0f32, COL_PANEL_LO)
+    fill_rect(sr.x + sr.w - 3.0f32, sr.y + 2.0f32, 2.0f32, sr.h - 5.0f32, COL_PANEL_LO)
+    // Neutral miter pixel on top-right and bottom-left corners (classic MC container frame).
+    fill_rect(sr.x + sr.w - 2.0f32, sr.y + 1.0f32, 1.0f32, 1.0f32, COL_PANEL)
+    fill_rect(sr.x + 1.0f32, sr.y + sr.h - 2.0f32, 1.0f32, 1.0f32, COL_PANEL)
+}
+
+/// Draws a recessed inset well carved directly into stone (no outer black trench).
+priv fn draw_recessed_well(r: marrow.Rect) needs { marrow.Ui } {
+    draw_bevel_box(r, COL_WELL, COL_WELL_LO, COL_WELL_HI)
+}
+
+/// Draws a sharp-cornered translucent Jade/F3 HUD plate with a 1 px outline and subtle inner rim.
+priv fn draw_hud_plate(r: marrow.Rect, bg: u32, rim: u32) needs { marrow.Ui } {
+    let sr: marrow.Rect = snap_rect(r)
+    if sr.w < 4.0f32 || sr.h < 4.0f32 {
+        return
+    }
+    fill_rect(sr.x, sr.y, sr.w, sr.h, bg)
+    stroke_rect(sr, COL_OUTLINE)
+    if sr.w >= 6.0f32 && sr.h >= 6.0f32 && (rim & 0xFFu32) != 0u32 {
+        stroke_rect(marrow.rect(sr.x + 1.0f32, sr.y + 1.0f32, sr.w - 2.0f32, sr.h - 2.0f32), rim)
+    }
+}
+
+/// Draws shadowed Mojangles Regular text without recording a semantic `UiNode`.
+priv fn draw_text(s: str, x: f32, y: f32, rgba: u32) needs { marrow.Ui } {
+    if s.is_empty() || (rgba & 0xFFu32) == 0u32 || !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return
+    }
+    let flags: u8 = marrow.GLYPH_FLAG_SHADOW | marrow.GLYPH_FLAG_NO_NODE
+    marrow.Ui.glyph_run("", s, snap_px(x), snap_px(y), 0u8, 1.0f32, rgba, flags)
+}
+
+/// Draws shadowed Mojangles Regular text and records a semantic `UiRole.Text` node for `id`.
+priv fn draw_text_node(id: str, s: str, x: f32, y: f32, rgba: u32) needs { marrow.Ui } {
+    if s.is_empty() || (rgba & 0xFFu32) == 0u32 || !std.f32.is_finite(x) || !std.f32.is_finite(y) {
+        return
+    }
+    let flags: u8 = if id.is_empty() {
+        marrow.GLYPH_FLAG_SHADOW | marrow.GLYPH_FLAG_NO_NODE
+    } else {
+        marrow.GLYPH_FLAG_SHADOW
+    }
+    marrow.Ui.glyph_run(id, s, snap_px(x), snap_px(y), 0u8, 1.0f32, rgba, flags)
+}
+
+priv fn draw_text_right(s: str, right_x: f32, y: f32, rgba: u32) needs { marrow.Ui } {
+    let w: f32 = ui_measure(s)
+    draw_text(s, snap_px(right_x - w), y, rgba)
+}
+
+priv fn draw_text_right_node(id: str, s: str, right_x: f32, y: f32, rgba: u32) needs { marrow.Ui } {
+    let w: f32 = ui_measure(s)
+    draw_text_node(id, s, snap_px(right_x - w), y, rgba)
+}
+
+priv fn center_text_y(r: marrow.Rect) -> f32 {
+    floor_px(r.y + (r.h - FONT_CAP_PX) * 0.5f32)
+}
+
+/// Draws a crisp 5x5 integer-pixel `X` glyph with top-left at `(x, y)`.
+priv fn draw_pixel_x(x: f32, y: f32, rgba: u32) needs { marrow.Ui } {
+    let sx: f32 = snap_px(x)
+    let sy: f32 = snap_px(y)
+    fill_rect(sx, sy, 1.0f32, 1.0f32, rgba)
+    fill_rect(sx + 4.0f32, sy, 1.0f32, 1.0f32, rgba)
+    fill_rect(sx + 1.0f32, sy + 1.0f32, 1.0f32, 1.0f32, rgba)
+    fill_rect(sx + 3.0f32, sy + 1.0f32, 1.0f32, 1.0f32, rgba)
+    fill_rect(sx + 2.0f32, sy + 2.0f32, 1.0f32, 1.0f32, rgba)
+    fill_rect(sx + 1.0f32, sy + 3.0f32, 1.0f32, 1.0f32, rgba)
+    fill_rect(sx + 3.0f32, sy + 3.0f32, 1.0f32, 1.0f32, rgba)
+    fill_rect(sx, sy + 4.0f32, 1.0f32, 1.0f32, rgba)
+    fill_rect(sx + 4.0f32, sy + 4.0f32, 1.0f32, 1.0f32, rgba)
+}
+
+/// Draws a crisp 5x7 crimson Bloodstream pixel droplet emblem at `(x, y)`.
+priv fn draw_pixel_drop(x: f32, y: f32) needs { marrow.Ui } {
+    let sx: f32 = snap_px(x)
+    let sy: f32 = snap_px(y)
+    fill_rect(sx + 2.0f32, sy, 1.0f32, 1.0f32, COL_RED_HI)
+    fill_rect(sx + 1.0f32, sy + 1.0f32, 3.0f32, 2.0f32, COL_RED)
+    fill_rect(sx, sy + 3.0f32, 5.0f32, 3.0f32, COL_RED)
+    fill_rect(sx + 1.0f32, sy + 6.0f32, 3.0f32, 1.0f32, COL_RED_LO)
+    fill_rect(sx + 1.0f32, sy + 3.0f32, 1.0f32, 2.0f32, COL_RED_HI)
+}
+
+/// Draws a chunky beveled Minecraft stone button and returns its `Interaction`.
+priv fn stone_button(
+    id: str,
+    label: str,
+    r: marrow.Rect,
+    kind: BtnKind,
+    selected: bool,
+    enabled: bool,
+) -> marrow.Interaction needs { marrow.Ui } {
+    let sr: marrow.Rect = snap_rect(r)
+    if sr.w < 4.0f32 || sr.h < 4.0f32 {
+        return marrow.interaction_none()
+    }
+    let inter: marrow.Interaction = marrow.Ui.sense_ex(
+        id,
+        marrow.UiRole.Button,
+        label,
+        if selected { 1.0f32 } else { 0.0f32 },
+        selected,
+        enabled,
+        sr,
+    )
+    let hov: bool = enabled && inter.hovered
+    let press: bool = enabled && inter.held
+    let is_red: bool = kind == .Primary || (kind == .AccentSelected && selected)
+
+    let face: u32 = if !enabled {
+        COL_BTN_OFF
+    } else if is_red {
+        if press { COL_RED } else if hov { COL_RED_HOVER } else { COL_RED }
+    } else if press {
+        COL_BTN_PRESS
+    } else if hov {
+        COL_BTN_HOVER
+    } else if selected {
+        COL_BTN_SEL
+    } else {
+        COL_BTN
+    }
+
+    let hi: u32 = if !enabled {
+        COL_BTN_OFF_HI
+    } else if is_red {
+        COL_RED_HI
+    } else if selected {
+        COL_BTN_SEL_HI
+    } else {
+        COL_BTN_HI
+    }
+    let lo: u32 = if is_red { COL_RED_LO } else { COL_BTN_LO }
+    let tl: u32 = if press { lo } else { hi }
+    let br: u32 = if press { hi } else { lo }
+    let outer: u32 = if hov { COL_INK } else { COL_OUTLINE }
+
+    stroke_rect(sr, outer)
+    draw_bevel_box(
+        marrow.rect(sr.x + 1.0f32, sr.y + 1.0f32, sr.w - 2.0f32, sr.h - 2.0f32),
+        face,
+        tl,
+        br,
+    )
+
+    let max_tw: f32 = max_f(sr.w - 4.0f32, 0.0f32)
+    let disp: str = truncate_to_width(label, max_tw)
+    if !disp.is_empty() {
+        let tw: f32 = ui_measure(disp)
+        let tx: f32 = floor_px(sr.x + (sr.w - tw) * 0.5f32)
+        let ty: f32 = center_text_y(sr) + (if press { 1.0f32 } else { 0.0f32 })
+        let ink: u32 = if !enabled {
+            COL_INK_3
+        } else if selected || hov || is_red {
+            COL_INK
+        } else {
+            COL_INK_2
+        }
+        draw_text(disp, tx, ty, ink)
+    }
+    inter
+}
+
+/// Draws a compact square beveled stone button holding a crisp 5x5 pixel `X`.
+priv fn icon_x_button(id: str, label: str, r: marrow.Rect) -> marrow.Interaction needs { marrow.Ui } {
+    let sr: marrow.Rect = snap_rect(r)
+    if sr.w < 7.0f32 || sr.h < 7.0f32 {
+        return marrow.interaction_none()
+    }
+    let inter: marrow.Interaction = marrow.Ui.sense_ex(id, marrow.UiRole.Button, label, 0.0f32, false, true, sr)
+    let face: u32 = if inter.held { COL_BTN_PRESS } else if inter.hovered { COL_BTN_HOVER } else { COL_BTN }
+    let tl: u32 = if inter.held { COL_BTN_LO } else { COL_BTN_HI }
+    let br: u32 = if inter.held { COL_BTN_HI } else { COL_BTN_LO }
+    stroke_rect(sr, if inter.hovered { COL_INK } else { COL_OUTLINE })
+    draw_bevel_box(
+        marrow.rect(sr.x + 1.0f32, sr.y + 1.0f32, sr.w - 2.0f32, sr.h - 2.0f32),
+        face,
+        tl,
+        br,
+    )
+    let ix: f32 = floor_px(sr.x + (sr.w - 5.0f32) * 0.5f32)
+    let iy: f32 = floor_px(sr.y + (sr.h - 5.0f32) * 0.5f32) + (if inter.held { 1.0f32 } else { 0.0f32 })
+    draw_pixel_x(ix + 1.0f32, iy + 1.0f32, COL_OUTLINE)
+    draw_pixel_x(ix, iy, if inter.hovered { COL_INK } else { COL_INK_2 })
+    inter
+}
+
+/// Draws a flat row with a left label and a sharp beveled `[ON]` / `[OFF]` stone toggle on the right.
+priv fn toggle_row(id: str, label: str, on: bool, r: marrow.Rect) -> (bool, marrow.Interaction) needs { marrow.Ui } {
+    let sr: marrow.Rect = snap_rect(r)
+    if sr.w < 40.0f32 || sr.h < 11.0f32 {
+        return (on, marrow.interaction_none())
+    }
+    let inter: marrow.Interaction = marrow.Ui.sense_ex(
+        id,
+        marrow.UiRole.Toggle,
+        label,
+        if on { 1.0f32 } else { 0.0f32 },
+        on,
+        true,
+        sr,
+    )
+    let next: bool = if inter.clicked { !on } else { on }
+    if inter.hovered {
+        fill_rect(sr.x, sr.y, sr.w, sr.h, COL_ROW_HOVER)
+    }
+
+    let bw: f32 = 30.0f32
+    let bh: f32 = min_f(13.0f32, sr.h - 2.0f32)
+    let bx: f32 = sr.x + sr.w - bw - 3.0f32
+    let by: f32 = floor_px(sr.y + (sr.h - bh) * 0.5f32)
+    let br_rect: marrow.Rect = marrow.rect(bx, by, bw, bh)
+
+    let lbl_max: f32 = max_f(bx - (sr.x + 4.0f32) - 4.0f32, 0.0f32)
+    let disp: str = truncate_to_width(label, lbl_max)
+    draw_text(disp, sr.x + 4.0f32, center_text_y(sr), if inter.hovered || next { COL_INK } else { COL_INK_2 })
+
+    // Sharp beveled [ON] / [OFF] button (no iOS pill switches).
+    let face: u32 = if inter.held {
+        COL_BTN_PRESS
+    } else if next {
+        if inter.hovered { COL_BTN_HOVER } else { COL_BTN_SEL }
+    } else if inter.hovered {
+        COL_BTN
+    } else {
+        COL_BTN_OFF
+    }
+    let tl: u32 = if inter.held { COL_BTN_LO } else if next { COL_BTN_SEL_HI } else { COL_BTN_OFF_HI }
+    let br: u32 = if inter.held { COL_BTN_HI } else { COL_BTN_LO }
+    stroke_rect(br_rect, if inter.hovered { COL_INK } else { COL_OUTLINE })
+    draw_bevel_box(
+        marrow.rect(bx + 1.0f32, by + 1.0f32, bw - 2.0f32, bh - 2.0f32),
+        face,
+        tl,
+        br,
+    )
+    if next {
+        // Crisp 2 px calm-green status pip on the left inside edge.
+        fill_rect(bx + 2.0f32, by + 2.0f32, 2.0f32, max_f(bh - 4.0f32, 1.0f32), COL_OK)
+    }
+    let tag: str = if next { "ON" } else { "OFF" }
+    let tw: f32 = ui_measure(tag)
+    let tx_off: f32 = if next { 1.0f32 } else { 0.0f32 }
+    let tx: f32 = floor_px(bx + (bw - tw) * 0.5f32 + tx_off)
+    let ty: f32 = center_text_y(br_rect) + (if inter.held { 1.0f32 } else { 0.0f32 })
+    draw_text(tag, tx, ty, if next { COL_OK } else { COL_INK_3 })
+    (next, inter)
+}
+
+/// Draws 5 physically fused beveled stone tabs across `r`.
+/// The active tab merges seamlessly into the `#222222` panel body below with no bottom border;
+/// inactive tabs sit 1 px lower and darker above the seam.
+priv fn fused_tab_bar(
+    ids: [str],
+    labels: [str],
+    weights: [u32],
+    active_idx: u32,
+    r: marrow.Rect,
+    trough_x: f32,
+    trough_w: f32,
+) -> u32 needs { marrow.Ui } {
+    let n: u64 = labels.len()
+    let sr: marrow.Rect = snap_rect(r)
+    if n == 0u64 || ids.len() != n || weights.len() != n || sr.w < 20.0f32 || sr.h < 10.0f32 {
+        return active_idx
+    }
+    // Dark recessed trough behind the tabs + crisp 1 px outline & 1 px top-bevel body seam.
+    fill_rect(trough_x, sr.y, trough_w, sr.h, COL_PANEL_TROUGH)
+    fill_rect(trough_x, sr.y + sr.h - 2.0f32, trough_w, 1.0f32, COL_OUTLINE)
+    fill_rect(trough_x, sr.y + sr.h - 1.0f32, trough_w, 1.0f32, COL_PANEL_HI)
+
+    let total_w: u32 = 0u32
+    let wi: u64 = 0u64
+    while wi < n {
+        total_w += if weights[wi] > 0u32 { weights[wi] } else { 1u32 }
+        wi += 1u64
+    }
+    let gap: f32 = 1.0f32
+    let avail: f32 = max_f(sr.w - gap * (n - 1u64).to_f32(), 0.0f32)
+    let clamped_active: u32 = if active_idx.to_u64() < n { active_idx } else { 0u32 }
+    let next_active: u32 = clamped_active
+    let hov_idx: i32 = -1i32
+
+    // Pass 1: hit-test and emit semantic UiRole.Tab nodes.
+    let cur_x: f32 = sr.x
+    let i: u64 = 0u64
+    while i < n {
+        let wt: u32 = if weights[i] > 0u32 { weights[i] } else { 1u32 }
+        let tw: f32 = if i + 1u64 == n {
+            max_f(sr.x + sr.w - cur_x, 4.0f32)
+        } else {
+            max_f(floor_px(avail * wt.to_f32() / total_w.to_f32()), 4.0f32)
+        }
+        let hit_r: marrow.Rect = marrow.rect(cur_x, sr.y, tw, sr.h)
+        let inter: marrow.Interaction = marrow.Ui.sense_ex(
+            ids[i],
+            marrow.UiRole.Tab,
+            labels[i],
+            i.to_f32(),
+            i == clamped_active.to_u64(),
+            true,
+            hit_r,
+        )
+        if inter.hovered {
+            hov_idx = i.to_i32()
+        }
+        if inter.clicked {
+            next_active = i.to_u32()
+        }
+        cur_x += tw + gap
+        i += 1u64
+    }
+
+    // Pass 2: draw inactive tabs first (1 px lower, darker, above the seam).
+    let act_x: f32 = sr.x
+    let act_w: f32 = 0.0f32
+    cur_x = sr.x
+    i = 0u64
+    while i < n {
+        let wt: u32 = if weights[i] > 0u32 { weights[i] } else { 1u32 }
+        let tw: f32 = if i + 1u64 == n {
+            max_f(sr.x + sr.w - cur_x, 4.0f32)
+        } else {
+            max_f(floor_px(avail * wt.to_f32() / total_w.to_f32()), 4.0f32)
+        }
+        if i == next_active.to_u64() {
+            act_x = cur_x
+            act_w = tw
+        } else {
+            let is_hov: bool = i.to_i32() == hov_idx
+            let ty: f32 = sr.y + 2.0f32
+            let th: f32 = max_f(sr.h - 4.0f32, 4.0f32)
+            let face: u32 = if is_hov { COL_TAB_OFF_HOVER } else { COL_TAB_OFF }
+            let border: u32 = if is_hov { COL_INK } else { COL_OUTLINE }
+            // Stepped top outline + left/right outlines stopping at the seam.
+            fill_rect(cur_x + 1.0f32, ty, max_f(tw - 2.0f32, 1.0f32), 1.0f32, border)
+            fill_rect(cur_x, ty + 1.0f32, 1.0f32, th - 1.0f32, border)
+            fill_rect(cur_x + tw - 1.0f32, ty + 1.0f32, 1.0f32, th - 1.0f32, border)
+            fill_rect(cur_x + 1.0f32, ty + 1.0f32, max_f(tw - 2.0f32, 1.0f32), th - 1.0f32, face)
+            if tw >= 4.0f32 && th >= 3.0f32 {
+                fill_rect(cur_x + 1.0f32, ty + 1.0f32, tw - 3.0f32, 1.0f32, COL_TAB_OFF_HI)
+                fill_rect(cur_x + 1.0f32, ty + 2.0f32, 1.0f32, th - 2.0f32, COL_TAB_OFF_HI)
+                fill_rect(cur_x + tw - 2.0f32, ty + 1.0f32, 1.0f32, th - 1.0f32, COL_TAB_OFF_LO)
+            }
+            let disp: str = truncate_to_width(labels[i], max_f(tw - 4.0f32, 0.0f32))
+            let lw: f32 = ui_measure(disp)
+            let lx: f32 = floor_px(cur_x + (tw - lw) * 0.5f32)
+            let ly: f32 = floor_px(ty + 1.0f32 + (th - FONT_CAP_PX) * 0.5f32)
+            draw_text(disp, lx, ly, if is_hov { COL_INK } else { COL_INK_2 })
+        }
+        cur_x += tw + gap
+        i += 1u64
+    }
+
+    // Pass 3: draw active tab last, fusing straight through the seam into `#222222` body.
+    if act_w >= 4.0f32 {
+        let ty: f32 = sr.y + 1.0f32
+        let th: f32 = sr.h - 1.0f32
+        let is_hov: bool = next_active.to_i32() == hov_idx
+        let top_b: u32 = if is_hov { COL_INK } else { COL_OUTLINE }
+        fill_rect(act_x + 1.0f32, ty, act_w - 2.0f32, 1.0f32, top_b)
+        fill_rect(act_x, ty + 1.0f32, 1.0f32, th - 2.0f32, top_b)
+        fill_rect(act_x + act_w - 1.0f32, ty + 1.0f32, 1.0f32, th - 2.0f32, top_b)
+        // Panel-colored body covering both the seam outline and highlight (zero bottom border!).
+        fill_rect(act_x + 1.0f32, ty + 1.0f32, act_w - 2.0f32, th - 1.0f32, COL_PANEL)
+        // Crisp 1 px top-left highlight and right shadow bevels joining the body rim.
+        fill_rect(act_x + 1.0f32, ty + 1.0f32, act_w - 3.0f32, 1.0f32, COL_PANEL_HI)
+        fill_rect(act_x + 1.0f32, ty + 2.0f32, 1.0f32, th - 2.0f32, COL_PANEL_HI)
+        fill_rect(act_x + act_w - 2.0f32, ty + 1.0f32, 1.0f32, th - 2.0f32, COL_PANEL_LO)
+        let disp: str = truncate_to_width(labels[next_active.to_u64()], max_f(act_w - 4.0f32, 0.0f32))
+        let lw: f32 = ui_measure(disp)
+        let lx: f32 = floor_px(act_x + (act_w - lw) * 0.5f32)
+        let ly: f32 = floor_px(ty + (th - 1.0f32 - FONT_CAP_PX) * 0.5f32)
+        draw_text(disp, lx, ly, COL_INK)
+    }
+
+    next_active
+}
+
+/// Result of one `mc_slider` invocation.
+@derive(Copy)
+priv struct SliderOut {
+    pub value: f32
+    pub changed: bool
+    pub reset: bool
+    pub active: bool
+}
+
+/// Draws a notched Minecraft beveled slider with label left, formatted value right,
+/// optional tiny `R` reset button (plus double-click reset), and thumb-only hover highlight.
+priv fn mc_slider(
+    id: str,
+    reset_id: str,
+    label: str,
+    val_text: str,
+    val: f32,
+    lo: f32,
+    hi: f32,
+    step: f32,
+    default_val: f32,
+    modified: bool,
+    zero_notch: bool,
+    r: marrow.Rect,
+) -> SliderOut needs { marrow.Ui } {
+    let sr: marrow.Rect = snap_rect(r)
+    if sr.w < 24.0f32 || sr.h < 16.0f32 {
+        return SliderOut { value: val, changed: false, reset: false, active: false }
+    }
+    let min_v: f32 = if lo <= hi { lo } else { hi }
+    let max_v: f32 = if lo <= hi { hi } else { lo }
+    let span: f32 = max_v - min_v
+    let safe_val: f32 = if std.f32.is_finite(val) { std.num.clamp(val, min_v, max_v) } else { default_val }
+
+    // Top row: label left, value right, compact `R` reset button when modified.
+    let reset_clicked: bool = false
+    let val_right: f32 = sr.x + sr.w
+    if modified && !reset_id.is_empty() && sr.w >= 48.0f32 {
+        let rr: marrow.Rect = marrow.rect(sr.x + sr.w - 10.0f32, sr.y, 10.0f32, 9.0f32)
+        let r_inter: marrow.Interaction = marrow.Ui.sense_ex(reset_id, marrow.UiRole.Button, "Reset ${label}", 0.0f32, false, true, rr)
+        let rf: u32 = if r_inter.held { COL_BTN_PRESS } else if r_inter.hovered { COL_BTN_HOVER } else { COL_BTN }
+        fill_rect(rr.x, rr.y, rr.w, rr.h, rf)
+        stroke_rect(rr, if r_inter.hovered { COL_INK } else { COL_OUTLINE })
+        let rw: f32 = ui_measure("R")
+        draw_text("R", floor_px(rr.x + (rr.w - rw) * 0.5f32), rr.y + 1.0f32, if r_inter.hovered { COL_INK } else { COL_INK_2 })
+        if r_inter.clicked {
+            reset_clicked = true
+        }
+        val_right = rr.x - 3.0f32
+    }
+
+    let vw: f32 = ui_measure(val_text)
+    let lbl_max: f32 = max_f(val_right - vw - sr.x - 4.0f32, 0.0f32)
+    let lbl_disp: str = truncate_to_width(label, lbl_max)
+    draw_text(lbl_disp, sr.x, sr.y + 1.0f32, COL_INK_2)
+    draw_text(val_text, snap_px(val_right - vw), sr.y + 1.0f32, if modified { COL_INK } else { COL_INK_2 })
+
+    // Bottom row: full-width recessed notched track (never changes width when `R` appears).
+    let track_h: f32 = 9.0f32
+    let track_y: f32 = sr.y + 11.0f32
+    let track_r: marrow.Rect = marrow.rect(sr.x, track_y, sr.w, track_h)
+    let (raw_next, inter): (f32, marrow.Interaction) = marrow.Ui.drag_axis(
+        id,
+        label,
+        safe_val,
+        min_v,
+        max_v,
+        step,
+        false,
+        track_r,
+    )
+
+    let do_reset: bool = reset_clicked || inter.double_clicked
+    let next_val: f32 = if do_reset {
+        default_val
+    } else if std.f32.is_finite(raw_next) {
+        std.num.clamp(raw_next, min_v, max_v)
+    } else {
+        safe_val
+    }
+    let changed: bool = !do_reset && std.f32.abs(next_val - safe_val) > 0.0005f32
+
+    // Recessed track with 1 px inverted bevel.
+    draw_bevel_box(track_r, COL_TRACK_BG, COL_WELL_LO, COL_WELL_HI)
+
+    let inner_x: f32 = track_r.x + 1.0f32
+    let inner_w: f32 = max_f(track_r.w - 2.0f32, 1.0f32)
+    let inner_h: f32 = track_h - 2.0f32
+    let t: f32 = if span > 0.00001f32 { std.num.clamp((next_val - min_v) / span, 0.0f32, 1.0f32) } else { 0.0f32 }
+
+    // Subtle filled progress bar behind notches.
+    let fill_w: f32 = floor_px(inner_w * t)
+    if fill_w >= 1.0f32 && (!zero_notch || next_val >= 0.0f32) {
+        fill_rect(inner_x, track_y + 1.0f32, fill_w, inner_h, if modified { COL_TRACK_FILL_MOD } else { COL_TRACK_FILL })
+    }
+
+    // Quarter tick notches inside the track.
+    let q: u32 = 1u32
+    while q <= 3u32 {
+        let nx: f32 = floor_px(inner_x + inner_w * (q.to_f32() * 0.25f32))
+        fill_rect(nx, track_y + 2.0f32, 1.0f32, inner_h - 2.0f32, COL_TRACK_NOTCH)
+        q += 1u32
+    }
+    // Crisp default-value (or 0.0 Auto boundary) notch.
+    let mark_v: f32 = if zero_notch { 0.0f32 } else { default_val }
+    if span > 0.00001f32 && mark_v > min_v && mark_v < max_v {
+        let mt: f32 = (mark_v - min_v) / span
+        let mx: f32 = floor_px(inner_x + inner_w * mt)
+        fill_rect(mx, track_y + 1.0f32, 1.0f32, inner_h, COL_TRACK_DEF)
+    }
+
+    // Raised beveled stone thumb (6 px wide; highlight ONLY the thumb on hover).
+    let thumb_w: f32 = 6.0f32
+    let travel: f32 = max_f(track_r.w - thumb_w, 0.0f32)
+    let thumb_x: f32 = floor_px(track_r.x + travel * t)
+    let thumb_r: marrow.Rect = marrow.rect(thumb_x, track_y, thumb_w, track_h)
+    let th_hov: bool = inter.hovered || inter.held
+    stroke_rect(thumb_r, if th_hov { COL_INK } else { COL_OUTLINE })
+    draw_bevel_box(
+        marrow.rect(thumb_x + 1.0f32, track_y + 1.0f32, thumb_w - 2.0f32, track_h - 2.0f32),
+        if th_hov { COL_THUMB_HOVER } else { COL_THUMB },
+        COL_THUMB_HI,
+        COL_THUMB_LO,
+    )
+
+    SliderOut {
+        value: next_val
+        changed: changed
+        reset: do_reset
+        active: inter.held || inter.clicked
+    }
+}
+
+/// Draws a chunky square beveled pixel scrollbar along `track_r` and syncs `scroll_id`.
+priv fn pixel_scrollbar(
+    id: str,
+    scroll_id: str,
+    track_r: marrow.Rect,
+    scroll_y: f32,
+    content_h: f32,
+    view_h: f32,
+) -> f32 needs { marrow.Ui } {
+    let sr: marrow.Rect = snap_rect(track_r)
+    let max_scroll: f32 = max_f(content_h - view_h, 0.0f32)
+    if max_scroll <= 0.0f32 || sr.w < 4.0f32 || sr.h < 12.0f32 {
+        return 0.0f32
+    }
+    let cur: f32 = std.num.clamp(if std.f32.is_finite(scroll_y) { scroll_y } else { 0.0f32 }, 0.0f32, max_scroll)
+    let (next_raw, inter): (f32, marrow.Interaction) = marrow.Ui.drag_axis(
+        id,
+        "Scroll",
+        cur,
+        0.0f32,
+        max_scroll,
+        0.0f32,
+        true,
+        sr,
+    )
+    let next: f32 = snap_px(std.num.clamp(if std.f32.is_finite(next_raw) { next_raw } else { cur }, 0.0f32, max_scroll))
+    if inter.held || std.f32.abs(next - cur) > 0.5f32 {
+        marrow.Ui.set_scroll_offset(scroll_id, next)
+    }
+
+    // Track + 1 px left divider.
+    fill_rect(sr.x, sr.y, 1.0f32, sr.h, COL_OUTLINE)
+    fill_rect(sr.x + 1.0f32, sr.y, sr.w - 1.0f32, sr.h, COL_SB_TRACK)
+
+    let ratio: f32 = std.num.clamp(view_h / content_h, 0.05f32, 1.0f32)
+    let thumb_h: f32 = min_f(sr.h, max_f(floor_px(sr.h * ratio), min_f(MIN_SCROLL_THUMB, sr.h)))
+    let travel: f32 = max_f(sr.h - thumb_h, 0.0f32)
+    let frac: f32 = if max_scroll > 0.0f32 { next / max_scroll } else { 0.0f32 }
+    let thumb_y: f32 = floor_px(sr.y + travel * frac)
+    let face: u32 = if inter.held { COL_SB_DRAG } else if inter.hovered { COL_SB_HOVER } else { COL_SB_THUMB }
+    let tx: f32 = sr.x + 1.0f32
+    let tw: f32 = sr.w - 1.0f32
+    draw_bevel_box(marrow.rect(tx, thumb_y, tw, thumb_h), face, COL_BTN_HI, COL_BTN_LO)
+    if thumb_h >= 10.0f32 && tw >= 4.0f32 {
+        let gy: f32 = floor_px(thumb_y + thumb_h * 0.5f32)
+        fill_rect(tx + 1.0f32, gy - 1.0f32, tw - 2.0f32, 1.0f32, COL_BTN_LO)
+        fill_rect(tx + 1.0f32, gy + 1.0f32, tw - 2.0f32, 1.0f32, COL_BTN_LO)
+    }
+    next
+}
+
+/// Draws a crisp section label with a subtle 1 px trailing rule.
+priv fn draw_section_header(label: str, x: f32, y: f32, w: f32, h: f32) needs { marrow.Ui } {
+    if w < 12.0f32 || h < 8.0f32 {
+        return
+    }
+    let disp: str = truncate_to_width(label, w - 6.0f32)
+    let ty: f32 = floor_px(y + (h - FONT_CAP_PX) * 0.5f32) + 1.0f32
+    draw_text(disp, x + 3.0f32, ty, COL_INK_3)
+    let tw: f32 = ui_measure(disp)
+    let rx: f32 = snap_px(x + 3.0f32 + tw + 4.0f32)
+    let rw: f32 = snap_px(x + w - 3.0f32 - rx)
+    if rw >= 4.0f32 {
+        fill_rect(rx, floor_px(y + h * 0.5f32) + 1.0f32, rw, 1.0f32, COL_RULE)
+    }
+}
+
+/// Draws a crisp horizontal pixel bar inside `r` filled to `frac` in `[0.0, 1.0]`.
+priv fn draw_pixel_bar(r: marrow.Rect, frac: f32, fill_col: u32) needs { marrow.Ui } {
+    let sr: marrow.Rect = snap_rect(r)
+    if sr.w < 4.0f32 || sr.h < 3.0f32 {
+        return
+    }
+    fill_rect(sr.x, sr.y, sr.w, sr.h, COL_TRACK_BG)
+    stroke_rect(sr, COL_OUTLINE)
+    if !std.f32.is_finite(frac) || frac <= 0.0f32 {
+        return
+    }
+    let c: f32 = std.num.clamp(frac, 0.0f32, 1.0f32)
+    let inner_w: f32 = sr.w - 2.0f32
+    let fw: f32 = max_f(floor_px(inner_w * c + 0.5f32), 1.0f32)
+    fill_rect(sr.x + 1.0f32, sr.y + 1.0f32, min_f(fw, inner_w), sr.h - 2.0f32, fill_col)
+}
+
+/// Returns a calm semantic bar color for a per-pass GPU time in microseconds.
+priv fn pass_bar_color(us: i64, is_hottest: bool) -> u32 {
+    if us < 0i64 {
+        COL_INK_3
+    } else if us >= 2500i64 {
+        COL_DANGER
+    } else if us >= 1000i64 {
+        COL_WARN
+    } else if is_hottest {
+        COL_RED
+    } else {
+        COL_OK
+    }
+}
+
+/// Helper for computing the right-docked drawer rectangle inside `(vp_w, vp_h)`.
+pub fn compute_drawer_rect(vp_w: f32, vp_h: f32) -> marrow.Rect {
+    let vw: f32 = floor_px(vp_w)
+    let vh: f32 = floor_px(vp_h)
+    let dw: f32 = max_f(min_f(DRAWER_WIDTH, vw - DRAWER_VIEW_PAD), 48.0f32)
+    let dh: f32 = max_f(vh - DRAWER_MARGIN * 2.0f32, 48.0f32)
+    let dx: f32 = max_f(vw - dw - DRAWER_MARGIN, 2.0f32)
+    let dy: f32 = DRAWER_MARGIN
+    marrow.Rect { x: dx, y: dy, w: dw, h: dh }
+}

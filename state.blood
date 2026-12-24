@@ -1,0 +1,2001 @@
+namespace bloodstream
+
+// Self-contained Bloodstream v2 mod state, catalog metadata, config codecs,
+// formatters, and `marrow.Save` synchronization helpers (SDK v3).
+
+/// Target width of the right-docked Bloodstream drawer in logical GUI pixels.
+pub const DRAWER_WIDTH: f32 = 228.0f32
+/// Outer margin around the right-docked drawer in logical GUI pixels.
+pub const DRAWER_MARGIN: f32 = 6.0f32
+/// Minimum horizontal viewport margin reserved when clamping `DRAWER_WIDTH`.
+pub const DRAWER_VIEW_PAD: f32 = 16.0f32
+/// Pointer hover dwell duration in seconds before live-previewing a shader row.
+pub const HOVER_DWELL_SEC: f32 = 0.120f32
+/// Pointer hover dwell duration in milliseconds matching `HOVER_DWELL_SEC`.
+pub const HOVER_DWELL_MS: u32 = 120u32
+/// Display duration in seconds for the quick-cycle top-center shader toast.
+pub const TOAST_DURATION_SEC: f32 = 1.8f32
+
+/// First built-in catalog index reserved for original Signature Shaders (`31..44`).
+pub const SIGNATURE_START: u32 = 31u32
+/// Number of legacy catalog slots (`0` Off plus `1..30` classic presets).
+pub const LEGACY_PACK_COUNT: u32 = 31u32
+/// Base numeric pack ID for installed native Bloodstream Looks (`500..627`).
+pub const BS_LOOK_PACK_ID_BASE: u32 = gpu.BS_LOOK_PACK_ID_BASE
+/// Base numeric pack ID for external `.zip` shaderpacks (`1000+`).
+pub const BS_ZIP_PACK_ID_BASE: u32 = gpu.BS_ZIP_PACK_ID_BASE
+/// Maximum installed Looks or `.zip` entries parsed from host-published lists.
+pub const MAX_CATALOG_ITEMS: u64 = 128u64
+
+/// Unscoped host config key reporting Minecraft's `F1` (`hideGui`) flag.
+pub const HUD_HIDDEN_CFG_KEY: str = gpu.HUD_HIDDEN_CFG_KEY
+
+/// Instant cut transition mode (`0`).
+pub const TRANS_INSTANT: u8 = gpu.TRANS_INSTANT
+/// Horizontal wipe transition mode (`1`).
+pub const TRANS_WIPE: u8 = gpu.TRANS_WIPE
+/// Diagonal 14-degree wipe transition mode (`2`).
+pub const TRANS_DIAGONAL: u8 = gpu.TRANS_DIAGONAL
+/// Radial iris transition mode (`3`).
+pub const TRANS_IRIS: u8 = gpu.TRANS_IRIS
+/// Center-split curtain transition mode (`4`).
+pub const TRANS_CURTAIN: u8 = gpu.TRANS_CURTAIN
+/// Smooth cross-fade transition mode (`5`).
+pub const TRANS_FADE: u8 = gpu.TRANS_FADE
+/// Total number of shader swap transition modes.
+pub const TRANS_COUNT: u8 = 6u8
+
+/// Quality profile `0`: Flash (fastest, 1024 1-CSM, no TAA).
+pub const PROFILE_FLASH: u32 = 0u32
+/// Quality profile `1`: Pulse (2048 1-CSM, GTAO, TAA).
+pub const PROFILE_PULSE: u32 = 1u32
+/// Quality profile `2`: Artery (default, 2048 4-CSM, VBSSGI, TAA).
+pub const PROFILE_ARTERY: u32 = 2u32
+/// Quality profile `3`: Crimson (4096x2048 2-CSM, PCSS, colored shadows).
+pub const PROFILE_CRIMSON: u32 = 3u32
+/// Quality profile `4`: Overdrive (4096 4-CSM, 288 m, PCSS, max GI).
+pub const PROFILE_OVERDRIVE: u32 = 4u32
+/// Total number of quality profiles.
+pub const PROFILE_COUNT: u32 = 5u32
+
+/// Drawer tab index `0`: Packs catalog.
+pub const TAB_PACKS: u32 = 0u32
+/// Drawer tab index `1`: Tune sliders.
+pub const TAB_TUNE: u32 = 1u32
+/// Drawer tab index `2`: FX toggles, quality profile, and transitions.
+pub const TAB_FX: u32 = 2u32
+/// Drawer tab index `3`: Photo mode (split, peek, DoF, time, weather).
+pub const TAB_PHOTO: u32 = 3u32
+/// Drawer tab index `4`: Perf telemetry and per-pass GPU bars.
+pub const TAB_PERF: u32 = 4u32
+/// Total number of drawer tabs.
+pub const TAB_COUNT: u32 = 5u32
+
+/// Packs category filter `0`: show all sections.
+pub const FILTER_ALL: u32 = 0u32
+/// Packs category filter `1`: show Signature Shaders only.
+pub const FILTER_SIG: u32 = 1u32
+/// Packs category filter `2`: show Classic presets only.
+pub const FILTER_CLASSIC: u32 = 2u32
+/// Packs category filter `3`: show installed custom Looks only.
+pub const FILTER_LOOKS: u32 = 3u32
+/// Packs category filter `4`: show installed `.zip` shaderpacks only.
+pub const FILTER_ZIP: u32 = 4u32
+
+/// GLFW-compatible key code for `[` (previous Signature shader).
+pub const KEY_LEFT_BRACKET: u32 = 91u32
+/// GLFW-compatible key code for `]` (next Signature shader).
+pub const KEY_RIGHT_BRACKET: u32 = 93u32
+
+/// Expected comma-separated integer count in `bloodstream.gpu_stats`.
+pub const GPU_STATS_FIELD_COUNT: u64 = 17u64
+/// Number of tracked per-pass GPU timing entries in `GpuStats`.
+pub const GPU_PASS_COUNT: u64 = 11u64
+
+/// Minimum allowed split-screen divider fraction.
+pub const SPLIT_POS_MIN: f32 = 0.05f32
+/// Maximum allowed split-screen divider fraction.
+pub const SPLIT_POS_MAX: f32 = 0.95f32
+/// Default split-screen divider fraction.
+pub const SPLIT_POS_DEFAULT: f32 = 0.50f32
+/// Default shader transition duration in milliseconds.
+pub const TRANS_MS_DEFAULT: f32 = 420.0f32
+
+/// Source category for an active or previewed shader selection.
+@derive(Copy, Eq)
+pub enum SourceKind {
+    /// Built-in preset (`0` Off, `1..30` Classic, `31..44` Signature).
+    Builtin
+    /// Installed native Bloodstream Look (`500..627`).
+    Look
+    /// External `.zip` or unpacked shaderpack (`1000+`).
+    Zip
+}
+
+/// Identifies a selected or previewed shader across builtins, Looks, and `.zip` packs.
+@derive(Eq)
+pub struct PackSelection {
+    /// Origin category of the selection.
+    pub kind: SourceKind
+    /// Numeric catalog ID (`0..44`, `500..627`, or `1000+`).
+    pub pack_id: u32
+    /// Slug identifier for Looks and `.zip` packs (or `""` for builtins).
+    pub slug: str
+}
+
+/// Constructs a built-in `PackSelection` for catalog index `idx`.
+pub fn sel_builtin(idx: u32) -> PackSelection {
+    let clamped: u32 = if idx < gpu.PACK_COUNT { idx } else { 0u32 }
+    PackSelection { kind: .Builtin, pack_id: clamped, slug: "" }
+}
+
+/// Constructs a custom Look `PackSelection` for slot `slot` and `slug`.
+pub fn sel_look(slot: u32, slug: str) -> PackSelection {
+    PackSelection {
+        kind: .Look
+        pack_id: BS_LOOK_PACK_ID_BASE + slot
+        slug: slug.clone()
+    }
+}
+
+/// Constructs an external `.zip` `PackSelection` for slot `slot` and `slug`.
+pub fn sel_zip(slot: u32, slug: str) -> PackSelection {
+    PackSelection {
+        kind: .Zip
+        pack_id: BS_ZIP_PACK_ID_BASE + slot
+        slug: slug.clone()
+    }
+}
+
+/// Returns an owned copy of `s`.
+pub fn sel_clone(s: PackSelection) -> PackSelection {
+    PackSelection { kind: s.kind, pack_id: s.pack_id, slug: s.slug.clone() }
+}
+
+/// Returns `true` when two `PackSelection` values refer to the same shader.
+pub fn sel_eq(a: PackSelection, b: PackSelection) -> bool {
+    if a.kind != b.kind {
+        return false
+    }
+    match a.kind {
+        .Builtin => a.pack_id == b.pack_id,
+        .Look => if !a.slug.is_empty() && !b.slug.is_empty() { a.slug == b.slug } else { a.pack_id == b.pack_id },
+        .Zip => if !a.slug.is_empty() && !b.slug.is_empty() { a.slug == b.slug } else { a.pack_id == b.pack_id },
+    }
+}
+
+/// One installed Look or `.zip` shaderpack entry parsed from host-published config.
+@derive(Eq)
+pub struct CatalogItem {
+    /// Stable slug or identifier before `|`.
+    pub id: str
+    /// Human-readable display name after `|`.
+    pub name: str
+    /// Unique, sanitized semantic widget ID suffix for this entry.
+    pub node_slug: str
+}
+
+/// User-tunable shader multipliers, additive shifts, style overrides, and DoF knobs.
+@derive(Copy)
+pub struct KnobState {
+    /// Exposure multiplier in `[0.25, 3.0]` (default `1.0`).
+    pub exposure: f32
+    /// Contrast multiplier in `[0.5, 2.0]` (default `1.0`).
+    pub contrast: f32
+    /// Saturation multiplier in `[0.0, 2.5]` (default `1.0`).
+    pub saturation: f32
+    /// Additive warmth shift in `[-0.8, 0.8]` (default `0.0`).
+    pub warmth: f32
+    /// Bloom intensity multiplier in `[0.0, 3.0]` (default `1.0`).
+    pub bloom: f32
+    /// Shadow strength multiplier in `[0.0, 2.0]` (default `1.0`).
+    pub shadows: f32
+    /// AO / GI strength multiplier in `[0.0, 2.5]` (default `1.0`).
+    pub ao: f32
+    /// Emissive boost multiplier in `[0.0, 3.0]` (default `1.0`).
+    pub emissive: f32
+    /// Colored blocklight multiplier in `[0.0, 3.0]` (default `1.0`).
+    pub colored_light: f32
+    /// Atmospheric fog multiplier in `[0.0, 3.0]` (default `1.0`).
+    pub fog: f32
+    /// God rays multiplier in `[0.0, 3.0]` (default `1.0`).
+    pub godrays: f32
+    /// Cloud density multiplier in `[0.0, 2.5]` (default `1.0`).
+    pub clouds: f32
+    /// Water wave amplitude multiplier in `[0.0, 2.5]` (default `1.0`).
+    pub water_waves: f32
+    /// Foliage wind multiplier in `[0.0, 2.5]` (default `1.0`).
+    pub wind: f32
+    /// RCAS sharpen multiplier in `[0.0, 2.0]` (default `1.0`).
+    pub sharpen: f32
+    /// Wetness override in `[-1.0, 1.0]` (`< 0` uses preset/weather).
+    pub wetness: f32
+    /// Aurora override in `[-1.0, 2.0]` (`< 0` uses preset).
+    pub aurora: f32
+    /// Outline override in `[-1.0, 2.0]` (`< 0` uses preset).
+    pub outline: f32
+    /// Film halation override in `[-1.0, 2.0]` (`< 0` uses preset).
+    pub halation: f32
+    /// Film grain override in `[-1.0, 2.0]` (`< 0` uses preset).
+    pub grain: f32
+    /// Depth-of-field focus distance in meters `[0.5, 200.0]` (default `12.0`).
+    pub dof_focus: f32
+    /// Depth-of-field aperture in `[0.0, 1.0]` (default `0.0` = preset).
+    pub dof_aperture: f32
+}
+
+/// Returns default `KnobState` values matching the Bloodstream v2 config contract.
+pub fn KnobState.defaults() -> KnobState {
+    KnobState {
+        exposure: 1.0f32
+        contrast: 1.0f32
+        saturation: 1.0f32
+        warmth: 0.0f32
+        bloom: 1.0f32
+        shadows: 1.0f32
+        ao: 1.0f32
+        emissive: 1.0f32
+        colored_light: 1.0f32
+        fog: 1.0f32
+        godrays: 1.0f32
+        clouds: 1.0f32
+        water_waves: 1.0f32
+        wind: 1.0f32
+        sharpen: 1.0f32
+        wetness: -1.0f32
+        aurora: -1.0f32
+        outline: -1.0f32
+        halation: -1.0f32
+        grain: -1.0f32
+        dof_focus: 12.0f32
+        dof_aperture: 0.0f32
+    }
+}
+
+/// Boolean feature toggles synced to `bloodstream.fx.*`.
+@derive(Copy, Eq)
+pub struct FxState {
+    /// Dynamic cascaded shadow maps (`bloodstream.fx.shadows`).
+    pub shadows: bool
+    /// Far-cascade shadow caching (`bloodstream.fx.shadow_cache`).
+    pub shadow_cache: bool
+    /// Half-res VBSSGI / GTAO (`bloodstream.fx.gi`).
+    pub gi: bool
+    /// Screen-space reflections (`bloodstream.fx.ssr`).
+    pub ssr: bool
+    /// Volumetric and blocky clouds (`bloodstream.fx.clouds`).
+    pub clouds: bool
+    /// Volumetric god rays and fog (`bloodstream.fx.godrays`).
+    pub godrays: bool
+    /// Colored voxel blocklight (`bloodstream.fx.colored_light`).
+    pub colored_light: bool
+    /// Pixel-locked auto-PBR and glowing ores (`bloodstream.fx.pbr`).
+    pub pbr: bool
+    /// Wind-driven waving foliage (`bloodstream.fx.waving`).
+    pub waving: bool
+    /// Rain puddles and ripples (`bloodstream.fx.puddles`).
+    pub puddles: bool
+    /// HDR mip-chain bloom (`bloodstream.fx.bloom`).
+    pub bloom: bool
+    /// Center-weighted eye adaptation (`bloodstream.fx.auto_exposure`).
+    pub auto_exposure: bool
+    /// Temporal anti-aliasing (`bloodstream.fx.taa`).
+    pub taa: bool
+    /// Sun/moon lens flare (`bloodstream.fx.lens_flare`).
+    pub lens_flare: bool
+    /// Camera motion blur (`bloodstream.fx.motion_blur`).
+    pub motion_blur: bool
+    /// Edge vignette (`bloodstream.fx.vignette`).
+    pub vignette: bool
+    /// 120 ms hover-dwell live preview in the Packs tab (`bloodstream.fx.hover_preview`).
+    pub hover_preview: bool
+    /// Photo mode depth of field (`bloodstream.fx.dof`).
+    pub dof: bool
+    /// Compact top-left corner profiler HUD (`bloodstream.fx.profiler_hud`).
+    pub profiler_hud: bool
+}
+
+/// Returns default `FxState` values matching the Bloodstream v2 config contract.
+pub fn FxState.defaults() -> FxState {
+    FxState {
+        shadows: true
+        shadow_cache: true
+        gi: true
+        ssr: true
+        clouds: true
+        godrays: true
+        colored_light: true
+        pbr: true
+        waving: true
+        puddles: true
+        bloom: true
+        auto_exposure: true
+        taa: true
+        lens_flare: true
+        motion_blur: false
+        vignette: true
+        hover_preview: true
+        dof: false
+        profiler_hud: false
+    }
+}
+
+/// Parsed 17-field GPU telemetry snapshot from `bloodstream.gpu_stats`.
+/// Timing fields are in microseconds (`-1` when unavailable, such as on Metal).
+@derive(Copy, Eq)
+pub struct GpuStats {
+    /// True when parsed from a well-formed 17-integer `bloodstream.gpu_stats` string.
+    pub valid: bool
+    /// Total Bloodstream GPU frame time in microseconds (`-1` if unavailable).
+    pub total_us: i64
+    /// Shadow pass GPU time in microseconds.
+    pub shadow_us: i64
+    /// G-buffer pass GPU time in microseconds.
+    pub gbuf_us: i64
+    /// Sky LUT pass GPU time in microseconds.
+    pub sky_us: i64
+    /// GI / AO pass GPU time in microseconds.
+    pub gi_us: i64
+    /// Volumetric clouds and fog pass GPU time in microseconds.
+    pub vol_us: i64
+    /// Deferred lighting pass GPU time in microseconds.
+    pub deferred_us: i64
+    /// Water and translucent pass GPU time in microseconds.
+    pub trans_us: i64
+    /// TAA pass GPU time in microseconds.
+    pub taa_us: i64
+    /// Bloom pass GPU time in microseconds.
+    pub bloom_us: i64
+    /// Stylized post-process pass GPU time in microseconds.
+    pub style_us: i64
+    /// Final tonemap and composite pass GPU time in microseconds.
+    pub final_us: i64
+    /// Rendered shadow-map chunk section count.
+    pub shadow_sections: i64
+    /// Issued shadow-map draw call count.
+    pub shadow_draws: i64
+    /// Active colored blocklight emitter count.
+    pub emitters: i64
+    /// Last shader swap latency in microseconds (`-1` if unavailable).
+    pub swap_us: i64
+    /// Host frame sequence counter when the snapshot was sampled.
+    pub frame_seq: i64
+}
+
+/// Returns an empty `GpuStats` snapshot with all timings marked unavailable (`-1`).
+pub fn GpuStats.empty() -> GpuStats {
+    GpuStats {
+        valid: false
+        total_us: -1i64
+        shadow_us: -1i64
+        gbuf_us: -1i64
+        sky_us: -1i64
+        gi_us: -1i64
+        vol_us: -1i64
+        deferred_us: -1i64
+        trans_us: -1i64
+        taa_us: -1i64
+        bloom_us: -1i64
+        style_us: -1i64
+        final_us: -1i64
+        shadow_sections: 0i64
+        shadow_draws: 0i64
+        emitters: 0i64
+        swap_us: -1i64
+        frame_seq: 0i64
+    }
+}
+
+/// Returns the display label for per-pass GPU timing slot `idx` (`0..10`).
+pub fn gpu_pass_name(idx: u64) -> str {
+    match idx {
+        0u64 => "Shadow",
+        1u64 => "G-Buffer",
+        2u64 => "Sky LUT",
+        3u64 => "GI / AO",
+        4u64 => "Clouds/Fog",
+        5u64 => "Deferred",
+        6u64 => "Water/Trans",
+        7u64 => "TAA",
+        8u64 => "Bloom",
+        9u64 => "Style",
+        10u64 => "Final",
+        _ => "Pass",
+    }
+}
+
+/// Returns the compact display label for per-pass GPU timing slot `idx` (`0..10`).
+pub fn gpu_pass_short_name(idx: u64) -> str {
+    match idx {
+        0u64 => "Shadow",
+        1u64 => "GBuf",
+        2u64 => "Sky",
+        3u64 => "GI/AO",
+        4u64 => "Clouds",
+        5u64 => "Defer",
+        6u64 => "Water",
+        7u64 => "TAA",
+        8u64 => "Bloom",
+        9u64 => "Style",
+        10u64 => "Final",
+        _ => "Pass",
+    }
+}
+
+/// Returns the microsecond timing for per-pass slot `idx` (`0..10`), or `-1` when unavailable.
+pub fn gpu_pass_us(s: GpuStats, idx: u64) -> i64 {
+    match idx {
+        0u64 => s.shadow_us,
+        1u64 => s.gbuf_us,
+        2u64 => s.sky_us,
+        3u64 => s.gi_us,
+        4u64 => s.vol_us,
+        5u64 => s.deferred_us,
+        6u64 => s.trans_us,
+        7u64 => s.taa_us,
+        8u64 => s.bloom_us,
+        9u64 => s.style_us,
+        10u64 => s.final_us,
+        _ => -1i64,
+    }
+}
+
+/// Edge-deduplicating latch for a single hotkey across `key_down` and `key_just_pressed`.
+@derive(Copy, Eq)
+pub struct KeyTapLatch {
+    /// True while a `key_just_pressed` pulse has already been consumed.
+    pub active: bool
+    /// Whether the key was held on the previous sample.
+    pub prev_down: bool
+    /// Tick counter when the latch last fired.
+    pub tick: u64
+    /// Host `wall_time_ns` when the latch last fired.
+    pub time_ns: u64
+    /// Mod `frame_count` when the latch last fired.
+    pub frame_count: u64
+}
+
+/// Returns a cleared `KeyTapLatch`.
+pub fn KeyTapLatch.empty() -> KeyTapLatch {
+    KeyTapLatch {
+        active: false
+        prev_down: false
+        tick: 0u64
+        time_ns: 0u64
+        frame_count: 0u64
+    }
+}
+
+/// Complete self-contained resident state for the Bloodstream v2 SDK v3 mod.
+pub struct BloodstreamModState {
+    /// True after `init_state` has completed.
+    pub initialized: bool
+    /// Cached host `hud.hidden` (`F1`) flag.
+    pub hud_hidden: bool
+    /// Master `bloodstream.enabled` flag.
+    pub enabled: bool
+    /// True when the host reported `bloodstream.v2_host == "1"`.
+    pub v2_host: bool
+    /// Monotonic count of `on_frame_begin` calls.
+    pub frame_count: u64
+    /// Last tick observed in `on_client_tick`.
+    pub last_tick: u64
+    /// Monotonic count of `on_world_post` calls.
+    pub world_posts: u64
+    /// Last observed logical GUI viewport width.
+    pub view_w: f32
+    /// Last observed logical GUI viewport height.
+    pub view_h: f32
+    /// Tick accumulator used to throttle lazy list refreshes while the drawer is open.
+    pub poll_tick_accum: u32
+    /// Smoothed frames-per-second readout (`0.0` before the first valid `dt`).
+    pub fps_ewma: f32
+    /// Smoothed frame time in milliseconds (`0.0` before the first valid `dt`).
+    pub frame_ms_ewma: f32
+    /// Whether the right-docked `B` drawer is currently open.
+    pub drawer_open: bool
+    /// Currently selected drawer tab (`TAB_PACKS..TAB_PERF`).
+    pub active_tab: u32
+    /// Active category filter in the `Packs` tab (`FILTER_ALL..FILTER_ZIP`).
+    pub filter_cat: u32
+    /// Current search query text in the `Packs` tab.
+    pub search_query: str
+    /// True while `bs.search` holds keyboard focus.
+    pub search_focused: bool
+    /// True while dragging the live split-screen divider on the viewport.
+    pub split_dragging: bool
+    /// Currently displayed shader (equals `committed` unless hover-previewing).
+    pub active: PackSelection
+    /// User-committed shader restored when a hover-dwell preview cancels.
+    pub committed: PackSelection
+    /// True while a 120 ms hover-dwell live preview is active.
+    pub preview_active: bool
+    /// Stable key of the currently hovered pack row (or `""`).
+    pub hover_key: str
+    /// Accumulated hover dwell duration in seconds on `hover_key`.
+    pub hover_dwell_sec: f32
+    /// Installed custom Looks parsed from `bloodstream.looks_list`.
+    pub looks: Vec<CatalogItem>
+    /// Installed `.zip` shaderpacks parsed from `bloodstream.zips_list`.
+    pub zips: Vec<CatalogItem>
+    /// Last raw `bloodstream.looks_list` string to avoid redundant reparsing.
+    pub looks_raw: str
+    /// Last raw `bloodstream.zips_list` string to avoid redundant reparsing.
+    pub zips_raw: str
+    /// Last raw `bloodstream.gpu_stats` string to avoid redundant reparsing.
+    pub gpu_stats_raw: str
+    /// Parsed GPU telemetry snapshot.
+    pub gpu_stats: GpuStats
+    /// Active quality profile (`PROFILE_FLASH..PROFILE_OVERDRIVE`, default `2` Artery).
+    pub profile: u32
+    /// Live split-screen wipe toggle (`bloodstream.split`).
+    pub split: bool
+    /// Live split-screen divider fraction in `[0.05, 0.95]`.
+    pub split_pos: f32
+    /// Sticky vanilla peek toggled from the drawer button or external config.
+    pub peek_sticky: bool
+    /// Last effective `bloodstream.peek` state sent to or loaded from the host.
+    pub peek_sent: bool
+    /// Active transition mode (`TRANS_INSTANT..TRANS_FADE`, default `TRANS_WIPE`).
+    pub trans_mode: u8
+    /// Active transition duration in milliseconds (`150..900`, default `420`).
+    pub trans_ms: f32
+    /// Photo mode sun/moon time override (`-1.0` live, else `0..24000` ticks).
+    pub time_override: f32
+    /// Photo mode weather override (`-1.0` live, else `0.0..1.0`).
+    pub weather_override: f32
+    /// Current user-tunable knob values.
+    pub knobs: KnobState
+    /// Current FX toggle values.
+    pub fx: FxState
+    /// Active top-center toast primary title (uppercase shader name).
+    pub toast_title: str
+    /// Active top-center toast subtitle (short tagline).
+    pub toast_sub: str
+    /// Remaining toast visibility duration in seconds.
+    pub toast_timer: f32
+    /// Hotkey latch for `B` (drawer toggle).
+    pub key_b: KeyTapLatch
+    /// Hotkey latch for `Esc` (unfocus search / close drawer).
+    pub key_esc: KeyTapLatch
+    /// Hotkey latch for `V` (split-screen toggle).
+    pub key_v: KeyTapLatch
+    /// Hotkey latch for `[` (previous Signature shader).
+    pub key_lbr: KeyTapLatch
+    /// Hotkey latch for `]` (next Signature shader).
+    pub key_rbr: KeyTapLatch
+    /// Total `marrow.Save.cfg_set` writes emitted since state creation.
+    pub cfg_writes: u64
+}
+
+/// Creates a fresh default `BloodstreamModState` (drawer closed, shader Off, Artery profile).
+pub fn BloodstreamModState.new() -> BloodstreamModState {
+    BloodstreamModState {
+        initialized: false
+        hud_hidden: false
+        enabled: true
+        v2_host: false
+        frame_count: 0u64
+        last_tick: 0u64
+        world_posts: 0u64
+        view_w: 0.0f32
+        view_h: 0.0f32
+        poll_tick_accum: 0u32
+        fps_ewma: 0.0f32
+        frame_ms_ewma: 0.0f32
+        drawer_open: false
+        active_tab: TAB_PACKS
+        filter_cat: FILTER_ALL
+        search_query: ""
+        search_focused: false
+        split_dragging: false
+        active: sel_builtin(0u32)
+        committed: sel_builtin(0u32)
+        preview_active: false
+        hover_key: ""
+        hover_dwell_sec: 0.0f32
+        looks: Vec.new<CatalogItem>()
+        zips: Vec.new<CatalogItem>()
+        looks_raw: ""
+        zips_raw: ""
+        gpu_stats_raw: ""
+        gpu_stats: GpuStats.empty()
+        profile: PROFILE_ARTERY
+        split: false
+        split_pos: SPLIT_POS_DEFAULT
+        peek_sticky: false
+        peek_sent: false
+        trans_mode: TRANS_WIPE
+        trans_ms: TRANS_MS_DEFAULT
+        time_override: -1.0f32
+        weather_override: -1.0f32
+        knobs: KnobState.defaults()
+        fx: FxState.defaults()
+        toast_title: ""
+        toast_sub: ""
+        toast_timer: 0.0f32
+        key_b: KeyTapLatch.empty()
+        key_esc: KeyTapLatch.empty()
+        key_v: KeyTapLatch.empty()
+        key_lbr: KeyTapLatch.empty()
+        key_rbr: KeyTapLatch.empty()
+        cfg_writes: 0u64
+    }
+}
+
+/// Lightweight read-only snapshot of the anchored `BloodstreamModState`.
+pub struct BloodstreamSnapshot {
+    /// True when a resident state box is currently anchored and readable.
+    pub present: bool
+    /// True after `on_init` has run.
+    pub initialized: bool
+    /// Whether the `B` drawer is open.
+    pub drawer_open: bool
+    /// Active drawer tab index (`0..4`).
+    pub active_tab: u32
+    /// Active shader numeric pack ID.
+    pub active_pack: u32
+    /// Committed shader numeric pack ID.
+    pub committed_pack: u32
+    /// Active shader source kind.
+    pub active_kind: SourceKind
+    /// True while a hover-dwell preview is active.
+    pub preview_active: bool
+    /// Active quality profile (`0..4`).
+    pub profile: u32
+    /// True when split-screen wipe is enabled.
+    pub split: bool
+    /// Split-screen divider fraction.
+    pub split_pos: f32
+    /// Effective vanilla peek state.
+    pub peek: bool
+    /// True while the search input holds focus.
+    pub search_focused: bool
+    /// Remaining quick-cycle toast duration in seconds.
+    pub toast_timer: f32
+    /// Total `cfg_set` writes emitted.
+    pub cfg_writes: u64
+    /// Total `on_frame_begin` calls observed.
+    pub frame_count: u64
+    /// Total `on_world_post` calls observed.
+    pub world_posts: u64
+    /// Last parsed `gpu_stats.total_us` (`-1` when unavailable).
+    pub gpu_total_us: i64
+    /// Cached `hud.hidden` flag.
+    pub hud_hidden: bool
+}
+
+/// Returns an empty snapshot with `present = false`.
+pub fn BloodstreamSnapshot.empty() -> BloodstreamSnapshot {
+    BloodstreamSnapshot {
+        present: false
+        initialized: false
+        drawer_open: false
+        active_tab: TAB_PACKS
+        active_pack: 0u32
+        committed_pack: 0u32
+        active_kind: .Builtin
+        preview_active: false
+        profile: PROFILE_ARTERY
+        split: false
+        split_pos: SPLIT_POS_DEFAULT
+        peek: false
+        search_focused: false
+        toast_timer: 0.0f32
+        cfg_writes: 0u64
+        frame_count: 0u64
+        world_posts: 0u64
+        gpu_total_us: -1i64
+        hud_hidden: false
+    }
+}
+
+/// Builds a `BloodstreamSnapshot` from `st`.
+pub fn snapshot_of(st: BloodstreamModState) -> BloodstreamSnapshot {
+    BloodstreamSnapshot {
+        present: true
+        initialized: st.initialized
+        drawer_open: st.drawer_open
+        active_tab: st.active_tab
+        active_pack: st.active.pack_id
+        committed_pack: st.committed.pack_id
+        active_kind: st.active.kind
+        preview_active: st.preview_active
+        profile: st.profile
+        split: st.split
+        split_pos: st.split_pos
+        peek: st.peek_sent
+        search_focused: st.search_focused
+        toast_timer: st.toast_timer
+        cfg_writes: st.cfg_writes
+        frame_count: st.frame_count
+        world_posts: st.world_posts
+        gpu_total_us: st.gpu_stats.total_us
+        hud_hidden: st.hud_hidden
+    }
+}
+
+// ---------------------------------------------------------------------------
+// ASCII helpers & catalog metadata (compatible with gpu before and after B1)
+// ---------------------------------------------------------------------------
+
+priv fn bytes_into_str(b: std.bytes.Bytes) -> str {
+    try { b.to_str()? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn ascii_lower_u8(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' { c + 32u8 } else { c }
+}
+
+priv fn ascii_upper_u8(c: u8) -> u8 {
+    if c >= 'a' && c <= 'z' { c - 32u8 } else { c }
+}
+
+/// Returns an ASCII-uppercased copy of `s` (leaving non-ASCII UTF-8 bytes untouched).
+pub fn ascii_upper(s: str) -> str {
+    let raw: [u8] = s
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0u64
+    while i < raw.len() {
+        out.push_byte(ascii_upper_u8(raw[i]))
+        i += 1u64
+    }
+    bytes_into_str(out)
+}
+
+/// Returns `true` when `a` and `b` match under ASCII case-insensitive comparison.
+pub fn eq_ascii_ci(a: str, b: str) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < a.len() {
+        if ascii_lower_u8(a.byte(i)) != ascii_lower_u8(b.byte(i)) {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+/// Returns `true` when `haystack` contains `needle` under ASCII case-insensitive comparison.
+pub fn contains_ascii_ci(haystack: str, needle: str) -> bool {
+    let nl: u64 = needle.len()
+    if nl == 0u64 {
+        return true
+    }
+    let hl: u64 = haystack.len()
+    if nl > hl {
+        return false
+    }
+    let limit: u64 = hl - nl
+    let i: u64 = 0u64
+    while i <= limit {
+        let j: u64 = 0u64
+        let ok: bool = true
+        while j < nl {
+            if ascii_lower_u8(haystack.byte(i + j)) != ascii_lower_u8(needle.byte(j)) {
+                ok = false
+                break
+            }
+            j += 1u64
+        }
+        if ok {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn has_ascii_ctrl(s: str) -> bool {
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c: u8 = s.byte(i)
+        if c < 0x20u8 || c == 0x7Fu8 {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Returns `true` when the linked `gpu` catalog exposes Signature Shaders (`31..`).
+pub fn has_signature_packs() -> bool {
+    gpu.PACK_COUNT > SIGNATURE_START
+}
+
+/// Returns `true` when `idx` is an original Signature Shader (`31..gpu.PACK_COUNT - 1`).
+pub fn is_signature_idx(idx: u32) -> bool {
+    gpu.PACK_COUNT > SIGNATURE_START && idx >= SIGNATURE_START && idx < gpu.PACK_COUNT
+}
+
+/// Returns the exclusive upper bound of classic built-in presets (`min(31, gpu.PACK_COUNT)`).
+pub fn classic_pack_end() -> u32 {
+    if gpu.PACK_COUNT < LEGACY_PACK_COUNT { gpu.PACK_COUNT } else { LEGACY_PACK_COUNT }
+}
+
+/// Resolves a built-in preset slug across `0..gpu.PACK_COUNT` (ASCII case-insensitive).
+pub fn pack_index_by_slug(slug: str) -> Option<u32> {
+    if slug.is_empty() || slug.len() > 64u64 {
+        return .None
+    }
+    let i: u32 = 0u32
+    while i < gpu.PACK_COUNT {
+        if eq_ascii_ci(slug, gpu.pack_id(i)) {
+            return .Some(i)
+        }
+        i += 1u32
+    }
+    .None
+}
+
+/// Returns a crisp, unique display label for built-in preset `idx` suited to the `228 px` drawer.
+pub fn compact_pack_name(idx: u32) -> str {
+    match idx {
+        0u32 => "Off (Vanilla)",
+        1u32 => "Complementary Reimagined",
+        2u32 => "Complementary Unbound",
+        7u32 => "MakeUp Ultra Fast",
+        25u32 => "BSL Classic",
+        29u32 => "E-LITE (MakeUp)",
+        _ => gpu.pack_name(idx),
+    }
+}
+
+/// Returns a short 1-word right-aligned row tag for built-in preset `idx`.
+pub fn pack_short_tag(idx: u32) -> str {
+    match idx {
+        0u32 => "Off",
+        1u32 => "Style",
+        2u32 => "Real",
+        3u32 => "Glow",
+        4u32 => "PBR",
+        5u32 => "Fantasy",
+        6u32 => "Mist",
+        7u32 => "Fast",
+        8u32 => "Voxel",
+        9u32 => "Soft",
+        10u32 => "Vanilla+",
+        11u32 => "Horror",
+        12u32 => "Fantasy",
+        13u32 => "Mini",
+        14u32 => "Pastel",
+        15u32 => "Warm",
+        16u32 => "Horror",
+        17u32 => "Lite",
+        18u32 => "Real",
+        19u32 => "Horror",
+        20u32 => "Vanilla+",
+        21u32 => "Vanilla+",
+        22u32 => "Vanilla+",
+        23u32 => "Vivid",
+        24u32 => "Cinema",
+        25u32 => "Classic",
+        26u32 => "Lite",
+        27u32 => "Fast",
+        28u32 => "PBR",
+        29u32 => "Lite",
+        30u32 => "Clear",
+        31u32 => "HDR",
+        32u32 => "Vanilla+",
+        33u32 => "Anime",
+        34u32 => "Noir",
+        35u32 => "Ink",
+        36u32 => "Aurora",
+        37u32 => "CRT",
+        38u32 => "Gothic",
+        39u32 => "35mm",
+        40u32 => "Toybox",
+        41u32 => "Comic",
+        42u32 => "Pastel",
+        43u32 => "Desert",
+        44u32 => "Fast",
+        _ => "Preset",
+    }
+}
+
+/// Returns a concise aesthetic tagline for built-in preset `idx`.
+pub fn pack_tagline(idx: u32) -> str {
+    match idx {
+        0u32 => "Vanilla",
+        1u32 => "Warm Blocky Classic",
+        2u32 => "Golden Semi-Real",
+        3u32 => "Soft Bright Glow",
+        4u32 => "Crisp Natural PBR",
+        5u32 => "Vivid Fantasy Sky",
+        6u32 => "Lush Misty Clouds",
+        7u32 => "Fast Clean Style",
+        8u32 => "Colored Voxel Light",
+        9u32 => "Gentle Painterly",
+        10u32 => "Warm Sunlit Vanilla",
+        11u32 => "Bleak Heavy Fog",
+        12u32 => "Starlit Fantasy",
+        13u32 => "Bright Crisp Mini",
+        14u32 => "Soft Pastel Haze",
+        15u32 => "Classic Warm Glow",
+        16u32 => "Cold Dread Mist",
+        17u32 => "Minimal Lightweight",
+        18u32 => "Atmospheric Realism",
+        19u32 => "Eerie Autumn Fog",
+        20u32 => "Pure Smooth Vanilla",
+        21u32 => "Subtle Vanilla Lift",
+        22u32 => "Clean Vanilla Plus",
+        23u32 => "Punchy Vivid Color",
+        24u32 => "Warm Cinema Real",
+        25u32 => "Muted Classic Glow",
+        26u32 => "Light Crisp Balance",
+        27u32 => "Snappy Bright Play",
+        28u32 => "Sharp Fast PBR",
+        29u32 => "Breezy Lite Style",
+        30u32 => "Clear Open Sight",
+        31u32 => "Photoreal HDR",
+        32u32 => "Blocky Vanilla+",
+        33u32 => "Ghibli Painterly",
+        34u32 => "Cyberpunk Noir",
+        35u32 => "Ink & Woodblock",
+        36u32 => "Arctic Aurora",
+        37u32 => "Retro PSX / CRT",
+        38u32 => "Gothic Blood Moon",
+        39u32 => "Analog 35mm Film",
+        40u32 => "Tilt-Shift Toybox",
+        41u32 => "Halftone Graphic",
+        42u32 => "Iridescent Pastel",
+        43u32 => "Scorched Desert",
+        44u32 => "Ultra-Fast Crisp",
+        _ => "Vanilla",
+    }
+}
+
+/// Returns the full tooltip text (title, tagline, and brief description) for built-in preset `idx`.
+pub fn pack_tooltip(idx: u32) -> str {
+    let name: str = if idx == 0u32 { "Off (Vanilla)" } else { gpu.pack_name(idx) }
+    let detail: str = match idx {
+        0u32 => "Unmodified vanilla Minecraft rendering.",
+        31u32 => "Photoreal HDR · Nubis clouds, physical sky, AgX Punchy.",
+        32u32 => "Blocky Vanilla+ · 3D voxel clouds, vivid sky, glowing ores.",
+        33u32 => "Ghibli Painterly · Cel bands, Kuwahara, warm ink outlines.",
+        34u32 => "Cyberpunk Noir · Wet puddles, SSR, anamorphic neon bloom.",
+        35u32 => "Ink & Woodblock · Calligraphic outlines, washi paper wash.",
+        36u32 => "Arctic Aurora · Aurora curtains, Milky Way, icy glow.",
+        37u32 => "Retro PSX / CRT · Ordered Bayer dither, scanlines, moody fog.",
+        38u32 => "Gothic Blood Moon · Eclipse sky, slate fog, ember lights.",
+        39u32 => "Analog 35mm Film · Red-orange halation, split-tone, grain.",
+        40u32 => "Tilt-Shift Toybox · Miniature DoF, glossy clay, chunky AO.",
+        41u32 => "Halftone Graphic · Bold ink, 3-band cel, Ben-Day dots.",
+        42u32 => "Iridescent Pastel · Opal sky, thin-film sheen, dispersion.",
+        43u32 => "Scorched Desert · Heat haze, golden dust, huge pale sun.",
+        44u32 => "Ultra-Fast Crisp · Clean shadows, sharp RCAS, minimal fog.",
+        _ => "${pack_tagline(idx)} · Classic preset (${gpu.pack_group(idx)})",
+    }
+    "${name}\n${detail}"
+}
+
+/// Returns the full display name for quality profile `p` (`0..4`).
+pub fn profile_name(p: u32) -> str {
+    match p {
+        0u32 => "Flash",
+        1u32 => "Pulse",
+        2u32 => "Artery",
+        3u32 => "Crimson",
+        4u32 => "Overdrive",
+        _ => "Artery",
+    }
+}
+
+/// Returns the compact header-strip label for quality profile `p` (`0..4`).
+pub fn profile_chip_label(p: u32, narrow: bool) -> str {
+    if narrow {
+        return match p {
+            0u32 => "F",
+            1u32 => "P",
+            2u32 => "A",
+            3u32 => "C",
+            4u32 => "O",
+            _ => "A",
+        }
+    }
+    match p {
+        0u32 => "Flash",
+        1u32 => "Pulse",
+        2u32 => "Artery",
+        3u32 => "Crimson",
+        4u32 => "Ultra",
+        _ => "Artery",
+    }
+}
+
+/// Returns the canonical config slug for quality profile `p` (`0..4`).
+pub fn profile_id(p: u32) -> str {
+    match p {
+        0u32 => "flash",
+        1u32 => "pulse",
+        2u32 => "artery",
+        3u32 => "crimson",
+        4u32 => "overdrive",
+        _ => "artery",
+    }
+}
+
+/// Returns the concise 1-line feature summary for quality profile `p` (`0..4`).
+pub fn profile_summary(p: u32) -> str {
+    match p {
+        0u32 => "1024 1-CSM · 96m · Fast AO · No TAA",
+        1u32 => "2048 1-CSM · 128m · GTAO · TAA",
+        2u32 => "2048 4-CSM · 192m · VBSSGI · TAA",
+        3u32 => "4096 2-CSM · 192m · PCSS · Color",
+        4u32 => "4096 4-CSM · 288m · PCSS · Max GI",
+        _ => "2048 4-CSM · 192m · VBSSGI · TAA",
+    }
+}
+
+/// Returns the display label for transition mode `mode` (`0..5`).
+pub fn trans_mode_name(mode: u8) -> str {
+    match mode {
+        0u8 => "Instant",
+        1u8 => "Wipe",
+        2u8 => "Diag",
+        3u8 => "Iris",
+        4u8 => "Curtain",
+        5u8 => "Fade",
+        _ => "Wipe",
+    }
+}
+
+/// Resolves the human-readable display name for `sel` using `st`'s loaded catalogs.
+pub fn selection_display_name(st: BloodstreamModState, sel: PackSelection) -> str {
+    match sel.kind {
+        .Builtin => compact_pack_name(sel.pack_id),
+        .Look => {
+            let i: u64 = 0u64
+            while i < st.looks.len() {
+                if (!sel.slug.is_empty() && st.looks[i].id == sel.slug)
+                    || (sel.slug.is_empty() && BS_LOOK_PACK_ID_BASE + i.to_u32() == sel.pack_id) {
+                    return st.looks[i].name.clone()
+                }
+                i += 1u64
+            }
+            if !sel.slug.is_empty() { sel.slug.clone() } else { "Custom Look" }
+        },
+        .Zip => {
+            let i: u64 = 0u64
+            while i < st.zips.len() {
+                if (!sel.slug.is_empty() && st.zips[i].id == sel.slug)
+                    || (sel.slug.is_empty() && BS_ZIP_PACK_ID_BASE + i.to_u32() == sel.pack_id) {
+                    return st.zips[i].name.clone()
+                }
+                i += 1u64
+            }
+            if !sel.slug.is_empty() { sel.slug.clone() } else { "Shaderpack" }
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Parsers
+// ---------------------------------------------------------------------------
+
+/// Parses a boolean config string (`true`/`1`/`on`/`yes` vs `false`/`0`/`off`/`no`).
+pub fn parse_bool_cfg(raw: str, fallback: bool) -> bool {
+    let t: str = raw.trim()
+    if t.is_empty() {
+        return fallback
+    }
+    if eq_ascii_ci(t, "true") || t == "1" || eq_ascii_ci(t, "on") || eq_ascii_ci(t, "yes") {
+        return true
+    }
+    if eq_ascii_ci(t, "false") || t == "0" || eq_ascii_ci(t, "off") || eq_ascii_ci(t, "no") {
+        return false
+    }
+    fallback
+}
+
+/// Parses a finite `f32` from `raw` and clamps it into `[lo, hi]`, returning `fallback` on error.
+pub fn parse_f32_clamped(raw: str, fallback: f32, lo: f32, hi: f32) -> f32 {
+    let t: str = raw.trim()
+    if t.is_empty() || t.len() > 64u64 || has_ascii_ctrl(t) {
+        return fallback
+    }
+    let parsed: Option<f64> = try { .Some(std.num.parse_f64(t)?) } catch { std.Malformed { .. } => .None }
+    let .Some(d) = parsed else {
+        return fallback
+    }
+    if !std.f64.is_finite(d) {
+        return fallback
+    }
+    let lo_d: f64 = lo.to_f64()
+    let hi_d: f64 = hi.to_f64()
+    let clamped: f64 = if d < lo_d { lo_d } else if d > hi_d { hi_d } else { d }
+    let out: f32 = clamped.to_f32()
+    if std.f32.is_finite(out) { out } else { fallback }
+}
+
+/// Parses a quality profile from `"0".."4"` or `"flash"|"pulse"|"artery"|"crimson"|"overdrive"`.
+pub fn parse_profile(raw: str) -> Option<u32> {
+    let t: str = raw.trim()
+    if t.is_empty() {
+        return .None
+    }
+    if t == "0" || eq_ascii_ci(t, "flash") {
+        .Some(PROFILE_FLASH)
+    } else if t == "1" || eq_ascii_ci(t, "pulse") {
+        .Some(PROFILE_PULSE)
+    } else if t == "2" || eq_ascii_ci(t, "artery") {
+        .Some(PROFILE_ARTERY)
+    } else if t == "3" || eq_ascii_ci(t, "crimson") {
+        .Some(PROFILE_CRIMSON)
+    } else if t == "4" || eq_ascii_ci(t, "overdrive") {
+        .Some(PROFILE_OVERDRIVE)
+    } else {
+        .None
+    }
+}
+
+priv fn parse_u32_strict(raw: str) -> Option<u32> {
+    let t: str = raw.trim()
+    if t.is_empty() || t.len() > 10u64 {
+        return .None
+    }
+    let i: u64 = 0u64
+    while i < t.len() {
+        let c: u8 = t.byte(i)
+        if c < '0' || c > '9' {
+            return .None
+        }
+        i += 1u64
+    }
+    let v: Option<u64> = try { .Some(std.num.parse_u64(t)?) } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+    let .Some(n) = v else { return .None }
+    if n > 0xFFFF_FFFFu64 { .None } else { .Some(n.to_u32()) }
+}
+
+priv fn parse_i64_strict(raw: str) -> Option<i64> {
+    let t: str = raw.trim()
+    if t.is_empty() || t.len() > 20u64 {
+        return .None
+    }
+    let i: u64 = 0u64
+    if t.byte(0u64) == '-' {
+        if t.len() == 1u64 {
+            return .None
+        }
+        i = 1u64
+    }
+    while i < t.len() {
+        let c: u8 = t.byte(i)
+        if c < '0' || c > '9' {
+            return .None
+        }
+        i += 1u64
+    }
+    try { .Some(std.num.parse_i64(t)?) } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow { .. } => .None,
+    }
+}
+
+priv fn find_catalog_idx(items: [CatalogItem], slug: str) -> Option<u32> {
+    if slug.is_empty() {
+        return .None
+    }
+    let i: u64 = 0u64
+    while i < items.len() {
+        if items[i].id == slug || eq_ascii_ci(items[i].id, slug) {
+            return .Some(i.to_u32())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Parses `bloodstream.pack` (numeric index `0..44`, `500..627`, `1000+`, or built-in slug).
+pub fn parse_pack_cfg(raw: str, looks: [CatalogItem], zips: [CatalogItem]) -> Option<PackSelection> {
+    let t: str = raw.trim()
+    if t.is_empty() || has_ascii_ctrl(t) {
+        return .None
+    }
+    if parse_u32_strict(t) is .Some(n) {
+        if n < gpu.PACK_COUNT {
+            return .Some(sel_builtin(n))
+        }
+        if n >= BS_LOOK_PACK_ID_BASE && n < BS_LOOK_PACK_ID_BASE + MAX_CATALOG_ITEMS.to_u32() {
+            let slot: u32 = n - BS_LOOK_PACK_ID_BASE
+            let slug: str = if slot.to_u64() < looks.len() { looks[slot.to_u64()].id.clone() } else { "" }
+            return .Some(sel_look(slot, slug))
+        }
+        if n >= BS_ZIP_PACK_ID_BASE && n < BS_ZIP_PACK_ID_BASE + MAX_CATALOG_ITEMS.to_u32() {
+            let slot: u32 = n - BS_ZIP_PACK_ID_BASE
+            let slug: str = if slot.to_u64() < zips.len() { zips[slot.to_u64()].id.clone() } else { "" }
+            return .Some(sel_zip(slot, slug))
+        }
+        return .None
+    }
+    if pack_index_by_slug(t) is .Some(idx) {
+        return .Some(sel_builtin(idx))
+    }
+    .None
+}
+
+/// Sanitizes an arbitrary Look or `.zip` identifier into a safe ASCII semantic node slug.
+pub fn sanitize_node_slug(raw: str, fallback_idx: u64) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0u64
+    let prev_dash: bool = false
+    while i < raw.len() && out.len() < 48u64 {
+        let c: u8 = ascii_lower_u8(raw.byte(i))
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+            out.push_byte(c)
+            prev_dash = c == '-'
+        } else if !prev_dash && out.len() > 0u64 {
+            out.push_byte('-')
+            prev_dash = true
+        }
+        i += 1u64
+    }
+    if out.is_empty() {
+        return "item-${fallback_idx}"
+    }
+    bytes_into_str(out)
+}
+
+priv fn catalog_has_id(items: [CatalogItem], id: str) -> bool {
+    let i: u64 = 0u64
+    while i < items.len() {
+        if items[i].id == id {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn catalog_has_node_slug(items: [CatalogItem], slug: str) -> bool {
+    let i: u64 = 0u64
+    while i < items.len() {
+        if items[i].node_slug == slug {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Parses a `";"`-separated `"id|name"` list (`bloodstream.looks_list` or `bloodstream.zips_list`).
+/// Skips empty entries, entries with ASCII control bytes, and duplicate IDs; caps at `max_items`.
+pub fn parse_catalog_list(raw: str, max_items: u64) -> Vec<CatalogItem> {
+    let out: Vec<CatalogItem> = Vec.new<CatalogItem>()
+    if raw.is_empty() || max_items == 0u64 {
+        return out
+    }
+    let cap: u64 = if max_items > MAX_CATALOG_ITEMS { MAX_CATALOG_ITEMS } else { max_items }
+    let n: u64 = raw.len()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i <= n && out.len() < cap {
+        if i == n || raw.byte(i) == ';' {
+            if i > start {
+                let seg: str = raw[start..i].clone()
+                let pipe: Option<u64> = try { .Some(seg.find("|")?) } catch { std.NotFound { .. } => .None }
+                let id_raw: str = match pipe {
+                    .Some(p) => seg[0u64..p].clone(),
+                    .None => seg.clone(),
+                }
+                let name_raw: str = match pipe {
+                    .Some(p) => seg[p + 1u64..seg.len()].clone(),
+                    .None => "",
+                }
+                let id: str = id_raw.trim()
+                let name_t: str = name_raw.trim()
+                if !id.is_empty() && id.len() <= 256u64 && !has_ascii_ctrl(id) && !has_ascii_ctrl(name_t) {
+                    if !catalog_has_id(out.view_of(), id) {
+                        let disp: str = if name_t.is_empty() { id.clone() } else { name_t }
+                        let base_slug: str = sanitize_node_slug(id, out.len())
+                        let node_slug: str = if catalog_has_node_slug(out.view_of(), base_slug) {
+                            let suffix: u64 = out.len()
+                            let cand: str = "${base_slug}-${suffix}"
+                            let k: u64 = 1u64
+                            while catalog_has_node_slug(out.view_of(), cand) {
+                                cand = "${base_slug}-${suffix}-${k}"
+                                k += 1u64
+                            }
+                            cand
+                        } else {
+                            base_slug
+                        }
+                        out.push(CatalogItem { id: move id, name: move disp, node_slug: move node_slug })
+                    }
+                }
+            }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+priv fn norm_us(v: i64) -> i64 {
+    if v < 0i64 { -1i64 } else { v }
+}
+
+priv fn norm_count(v: i64) -> i64 {
+    if v < 0i64 { 0i64 } else { v }
+}
+
+/// Parses `bloodstream.gpu_stats` (17 comma-separated signed integers).
+/// Returns `GpuStats.empty()` (`valid = false`) on empty or malformed input.
+pub fn parse_gpu_stats(raw: str) -> GpuStats {
+    let t: str = raw.trim()
+    if t.is_empty() || t.len() > 512u64 || has_ascii_ctrl(t) {
+        return GpuStats.empty()
+    }
+    let vals: [i64; 17] = [0i64; 17]
+    let count: u64 = 0u64
+    let n: u64 = t.len()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i <= n {
+        if i == n || t.byte(i) == ',' {
+            if count >= GPU_STATS_FIELD_COUNT {
+                return GpuStats.empty()
+            }
+            let tok: str = t[start..i].clone()
+            let .Some(v) = parse_i64_strict(tok) else {
+                return GpuStats.empty()
+            }
+            vals[count] = v
+            count += 1u64
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    if count != GPU_STATS_FIELD_COUNT {
+        return GpuStats.empty()
+    }
+    GpuStats {
+        valid: true
+        total_us: norm_us(vals[0u64])
+        shadow_us: norm_us(vals[1u64])
+        gbuf_us: norm_us(vals[2u64])
+        sky_us: norm_us(vals[3u64])
+        gi_us: norm_us(vals[4u64])
+        vol_us: norm_us(vals[5u64])
+        deferred_us: norm_us(vals[6u64])
+        trans_us: norm_us(vals[7u64])
+        taa_us: norm_us(vals[8u64])
+        bloom_us: norm_us(vals[9u64])
+        style_us: norm_us(vals[10u64])
+        final_us: norm_us(vals[11u64])
+        shadow_sections: norm_count(vals[12u64])
+        shadow_draws: norm_count(vals[13u64])
+        emitters: norm_count(vals[14u64])
+        swap_us: norm_us(vals[15u64])
+        frame_seq: norm_count(vals[16u64])
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic formatters (zero NaN / -0.00 output)
+// ---------------------------------------------------------------------------
+
+priv fn push_2dig(mut b: std.bytes.Bytes, v: u64) {
+    let d: u64 = v % 100u64
+    let zero: u64 = 48u64
+    b.push_byte((zero + d / 10u64).to_u8())
+    b.push_byte((zero + d % 10u64).to_u8())
+}
+
+/// Formats `v` to two fixed decimal places (for example `"1.00"`, `"-0.25"`).
+pub fn fmt_f32_2(v: f32) -> str {
+    if !std.f32.is_finite(v) {
+        return "0.00"
+    }
+    let clamped: f64 = std.num.clamp(v.to_f64(), -1_000_000.0f64, 1_000_000.0f64)
+    let neg: bool = clamped < 0.0f64
+    let mag: f64 = if neg { -clamped } else { clamped }
+    let scaled: u64 = std.f64.floor(mag * 100.0f64 + 0.5f64).to_u64()
+    let whole: u64 = scaled / 100u64
+    let frac: u64 = scaled % 100u64
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(12u64)
+    if neg && scaled > 0u64 {
+        b.push_byte('-')
+    }
+    b.push_u64(whole)
+    b.push_byte('.')
+    push_2dig(mut b, frac)
+    bytes_into_str(b)
+}
+
+/// Formats `v` to two fixed decimal places with an explicit `+` sign when positive.
+pub fn fmt_f32_signed_2(v: f32) -> str {
+    if !std.f32.is_finite(v) {
+        return "0.00"
+    }
+    let base: str = fmt_f32_2(v)
+    if v > 0.0049f32 && base != "0.00" {
+        "+${base}"
+    } else {
+        base
+    }
+}
+
+/// Formats `v` to one fixed decimal place (for example `"12.0"`).
+pub fn fmt_f32_1(v: f32) -> str {
+    if !std.f32.is_finite(v) {
+        return "0.0"
+    }
+    let clamped: f64 = std.num.clamp(v.to_f64(), -1_000_000.0f64, 1_000_000.0f64)
+    let neg: bool = clamped < 0.0f64
+    let mag: f64 = if neg { -clamped } else { clamped }
+    let scaled: u64 = std.f64.floor(mag * 10.0f64 + 0.5f64).to_u64()
+    let whole: u64 = scaled / 10u64
+    let frac: u64 = scaled % 10u64
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(10u64)
+    if neg && scaled > 0u64 {
+        b.push_byte('-')
+    }
+    b.push_u64(whole)
+    b.push_byte('.')
+    b.push_byte((48u64 + frac).to_u8())
+    bytes_into_str(b)
+}
+
+/// Formats a `[0.0, 1.0]` fraction as a rounded integer percentage (for example `"50%"`).
+pub fn fmt_pct(v01: f32) -> str {
+    if !std.f32.is_finite(v01) {
+        return "0%"
+    }
+    let c: f32 = std.num.clamp(v01, 0.0f32, 1.0f32)
+    let pct: u64 = std.f32.floor(c * 100.0f32 + 0.5f32).to_u64()
+    "${pct}%"
+}
+
+/// Formats a non-negative `f32` rounded to the nearest integer string.
+pub fn fmt_round_u64(v: f32) -> str {
+    if !std.f32.is_finite(v) || v <= 0.0f32 {
+        return "0"
+    }
+    let c: f64 = std.num.clamp(v.to_f64(), 0.0f64, 1_000_000_000.0f64)
+    let n: u64 = std.f64.floor(c + 0.5f64).to_u64()
+    "${n}"
+}
+
+/// Formats microseconds as `"0.00 ms"`, or `"N/A"` when `us < 0`.
+pub fn fmt_us_ms(us: i64) -> str {
+    if us < 0i64 {
+        return "N/A"
+    }
+    let u: u64 = us.to_u64()
+    // Round to nearest 10 us (0.01 ms) without overflowing large values.
+    let capped: u64 = if u > 999_999_999_990u64 { 999_999_999_990u64 } else { u }
+    let centi_ms: u64 = (capped + 5u64) / 10u64
+    let whole: u64 = centi_ms / 100u64
+    let frac: u64 = centi_ms % 100u64
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(12u64)
+    b.push_u64(whole)
+    b.push_byte('.')
+    push_2dig(mut b, frac)
+    b.push_str(" ms")
+    bytes_into_str(b)
+}
+
+/// Formats microseconds as `"0.00"` (without unit suffix), or `"N/A"` when `us < 0`.
+pub fn fmt_us_ms_bare(us: i64) -> str {
+    if us < 0i64 {
+        return "N/A"
+    }
+    let u: u64 = us.to_u64()
+    let capped: u64 = if u > 999_999_999_990u64 { 999_999_999_990u64 } else { u }
+    let centi_ms: u64 = (capped + 5u64) / 10u64
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(10u64)
+    b.push_u64(centi_ms / 100u64)
+    b.push_byte('.')
+    push_2dig(mut b, centi_ms % 100u64)
+    bytes_into_str(b)
+}
+
+/// Formats shader swap latency in `us` below 1 ms and `ms` at or above 1 ms (`"--"` when `< 0`).
+pub fn fmt_swap_us(us: i64) -> str {
+    if us < 0i64 {
+        return "--"
+    }
+    if us < 1000i64 {
+        "${us} us"
+    } else {
+        fmt_us_ms(us)
+    }
+}
+
+/// Formats shader swap latency in compact `ms` for the Packs footer (`"--"` when `< 0`).
+pub fn fmt_swap_footer(us: i64) -> str {
+    if us < 0i64 {
+        return "--"
+    }
+    if us < 10i64 {
+        "${us} us"
+    } else {
+        fmt_us_ms(us)
+    }
+}
+
+/// Formats Minecraft day ticks (`0` = `06:00`, `6000` = `12:00`, `12000` = `18:00`, `18000` = `00:00`) as `HH:MM`.
+pub fn fmt_mc_time_hhmm(ticks: f32) -> str {
+    if !std.f32.is_finite(ticks) || ticks < 0.0f32 {
+        return "Live"
+    }
+    let clamped: f64 = std.num.clamp(ticks.to_f64(), 0.0f64, 24000.0f64)
+    let t: u64 = std.f64.floor(clamped + 0.5f64).to_u64() % 24000u64
+    let shifted: u64 = (t + 6000u64) % 24000u64
+    let total_mins: u64 = (shifted * 60u64) / 1000u64
+    let hh: u64 = (total_mins / 60u64) % 24u64
+    let mm: u64 = total_mins % 60u64
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(5u64)
+    push_2dig(mut b, hh)
+    b.push_byte(':')
+    push_2dig(mut b, mm)
+    bytes_into_str(b)
+}
+
+/// Formats a style-override knob (`"Auto"` when `< 0.0`, else two decimal places).
+pub fn fmt_override_knob(v: f32) -> str {
+    if !std.f32.is_finite(v) || v < 0.0f32 {
+        "Auto"
+    } else {
+        fmt_f32_2(v)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Config emission and host read-back (`bloodstream.*`)
+// ---------------------------------------------------------------------------
+
+priv fn bool_str(v: bool) -> str {
+    if v { "true" } else { "false" }
+}
+
+/// Writes one `bloodstream.*` config key via `marrow.Save.cfg_set` and increments `st.cfg_writes`.
+pub fn emit_cfg(mut st: BloodstreamModState, key: str, val: str) needs { marrow.Save } {
+    marrow.Save.cfg_set(key, val)
+    st.cfg_writes += 1u64
+}
+
+/// Writes the active `PackSelection` to `bloodstream.*` config keys.
+pub fn emit_selection(mut st: BloodstreamModState, sel: PackSelection, instant: bool) needs { marrow.Save } {
+    let inst_s: str = bool_str(instant)
+    match sel.kind {
+        .Builtin => {
+            emit_cfg(mut st, "bloodstream.source_kind", "builtin")
+            emit_cfg(mut st, "bloodstream.look", "")
+            emit_cfg(mut st, "bloodstream.zip_pack", "")
+            emit_cfg(mut st, "bloodstream.pack_instant", inst_s)
+            emit_cfg(mut st, "bloodstream.pack", "${sel.pack_id}")
+            if sel.pack_id > 0u32 && !st.enabled {
+                st.enabled = true
+                emit_cfg(mut st, "bloodstream.enabled", "true")
+            }
+        },
+        .Look => {
+            emit_cfg(mut st, "bloodstream.source_kind", "look")
+            emit_cfg(mut st, "bloodstream.zip_pack", "")
+            emit_cfg(mut st, "bloodstream.pack_instant", inst_s)
+            emit_cfg(mut st, "bloodstream.look", sel.slug)
+            emit_cfg(mut st, "bloodstream.pack", "${sel.pack_id}")
+            if !st.enabled {
+                st.enabled = true
+                emit_cfg(mut st, "bloodstream.enabled", "true")
+            }
+        },
+        .Zip => {
+            emit_cfg(mut st, "bloodstream.source_kind", "zip")
+            emit_cfg(mut st, "bloodstream.look", "")
+            emit_cfg(mut st, "bloodstream.pack_instant", inst_s)
+            emit_cfg(mut st, "bloodstream.zip_pack", sel.slug)
+            emit_cfg(mut st, "bloodstream.pack", "${sel.pack_id}")
+            if !st.enabled {
+                st.enabled = true
+                emit_cfg(mut st, "bloodstream.enabled", "true")
+            }
+        },
+    }
+}
+
+/// Commits `sel` as the active shader and emits config (animated when `instant` is `false`).
+pub fn commit_selection(mut st: BloodstreamModState, sel: PackSelection, instant: bool) needs { marrow.Save } {
+    st.committed = sel_clone(sel)
+    st.active = sel_clone(sel)
+    st.preview_active = false
+    st.hover_key = ""
+    st.hover_dwell_sec = 0.0f32
+    emit_selection(mut st, sel, instant)
+}
+
+/// Applies a non-committed live hover-dwell preview for `sel`.
+pub fn preview_selection(mut st: BloodstreamModState, sel: PackSelection) needs { marrow.Save } {
+    if sel_eq(sel, st.committed) {
+        if st.preview_active {
+            st.active = sel_clone(st.committed)
+            st.preview_active = false
+            let restore: PackSelection = sel_clone(st.committed)
+            emit_selection(mut st, restore, true)
+        }
+        return
+    }
+    if sel_eq(sel, st.active) && st.preview_active {
+        return
+    }
+    st.active = sel_clone(sel)
+    st.preview_active = true
+    emit_selection(mut st, sel, true)
+}
+
+/// Clears hover-dwell state and reverts any active preview back to `st.committed`.
+pub fn revert_preview(mut st: BloodstreamModState) needs { marrow.Save } {
+    st.hover_key = ""
+    st.hover_dwell_sec = 0.0f32
+    if st.preview_active {
+        st.preview_active = false
+        let restore: PackSelection = sel_clone(st.committed)
+        st.active = sel_clone(restore)
+        emit_selection(mut st, restore, true)
+    }
+}
+
+/// Sets the quality profile (`0..4`) and emits `bloodstream.profile` when changed.
+pub fn set_profile(mut st: BloodstreamModState, p: u32) needs { marrow.Save } {
+    let clamped: u32 = if p < PROFILE_COUNT { p } else { PROFILE_ARTERY }
+    if st.profile != clamped {
+        st.profile = clamped
+        emit_cfg(mut st, "bloodstream.profile", profile_id(clamped))
+    }
+}
+
+/// Emits a `bloodstream.knob.<name>` update formatted to two decimal places.
+pub fn emit_knob(mut st: BloodstreamModState, name: str, val: f32) needs { marrow.Save } {
+    emit_cfg(mut st, "bloodstream.knob.${name}", fmt_f32_2(val))
+}
+
+/// Emits a `bloodstream.fx.<name>` boolean update.
+pub fn emit_fx(mut st: BloodstreamModState, name: str, on: bool) needs { marrow.Save } {
+    emit_cfg(mut st, "bloodstream.fx.${name}", bool_str(on))
+}
+
+priv fn knob_differs(a: f32, b: f32) -> bool {
+    !std.f32.is_finite(a) || std.f32.abs(a - b) > 0.0005f32
+}
+
+/// Resets all local knobs to defaults, clears modified knob keys, and sets `bloodstream.reset_knobs = "1"`.
+pub fn reset_all_knobs(mut st: BloodstreamModState) needs { marrow.Save } {
+    let cur: KnobState = st.knobs
+    let def: KnobState = KnobState.defaults()
+    st.knobs = def
+    if knob_differs(cur.exposure, def.exposure) { emit_knob(mut st, "exposure", def.exposure) }
+    if knob_differs(cur.contrast, def.contrast) { emit_knob(mut st, "contrast", def.contrast) }
+    if knob_differs(cur.saturation, def.saturation) { emit_knob(mut st, "saturation", def.saturation) }
+    if knob_differs(cur.warmth, def.warmth) { emit_knob(mut st, "warmth", def.warmth) }
+    if knob_differs(cur.bloom, def.bloom) { emit_knob(mut st, "bloom", def.bloom) }
+    if knob_differs(cur.shadows, def.shadows) { emit_knob(mut st, "shadows", def.shadows) }
+    if knob_differs(cur.ao, def.ao) { emit_knob(mut st, "ao", def.ao) }
+    if knob_differs(cur.emissive, def.emissive) { emit_knob(mut st, "emissive", def.emissive) }
+    if knob_differs(cur.colored_light, def.colored_light) { emit_knob(mut st, "colored_light", def.colored_light) }
+    if knob_differs(cur.fog, def.fog) { emit_knob(mut st, "fog", def.fog) }
+    if knob_differs(cur.godrays, def.godrays) { emit_knob(mut st, "godrays", def.godrays) }
+    if knob_differs(cur.clouds, def.clouds) { emit_knob(mut st, "clouds", def.clouds) }
+    if knob_differs(cur.water_waves, def.water_waves) { emit_knob(mut st, "water_waves", def.water_waves) }
+    if knob_differs(cur.wind, def.wind) { emit_knob(mut st, "wind", def.wind) }
+    if knob_differs(cur.sharpen, def.sharpen) { emit_knob(mut st, "sharpen", def.sharpen) }
+    if knob_differs(cur.wetness, def.wetness) { emit_knob(mut st, "wetness", def.wetness) }
+    if knob_differs(cur.aurora, def.aurora) { emit_knob(mut st, "aurora", def.aurora) }
+    if knob_differs(cur.outline, def.outline) { emit_knob(mut st, "outline", def.outline) }
+    if knob_differs(cur.halation, def.halation) { emit_knob(mut st, "halation", def.halation) }
+    if knob_differs(cur.grain, def.grain) { emit_knob(mut st, "grain", def.grain) }
+    if knob_differs(cur.dof_focus, def.dof_focus) { emit_knob(mut st, "dof_focus", def.dof_focus) }
+    if knob_differs(cur.dof_aperture, def.dof_aperture) { emit_knob(mut st, "dof_aperture", def.dof_aperture) }
+    emit_cfg(mut st, "bloodstream.reset_knobs", "1")
+}
+
+/// Sets `bloodstream.split` when changed and clears any active divider drag when disabled.
+pub fn set_split(mut st: BloodstreamModState, on: bool) needs { marrow.Save } {
+    if !on {
+        st.split_dragging = false
+    }
+    if st.split != on {
+        st.split = on
+        emit_cfg(mut st, "bloodstream.split", bool_str(on))
+    }
+}
+
+/// Sets `bloodstream.split_pos` clamped to `[0.05, 0.95]` when changed.
+pub fn set_split_pos(mut st: BloodstreamModState, pos: f32) needs { marrow.Save } {
+    if !std.f32.is_finite(pos) {
+        return
+    }
+    let c: f32 = std.num.clamp(pos, SPLIT_POS_MIN, SPLIT_POS_MAX)
+    if std.f32.abs(c - st.split_pos) > 0.0005f32 {
+        st.split_pos = c
+        emit_cfg(mut st, "bloodstream.split_pos", fmt_f32_2(c))
+    }
+}
+
+/// Updates effective `bloodstream.peek` (`peek_sticky || hold_down`), emitting only on change.
+pub fn sync_peek(mut st: BloodstreamModState, hold_down: bool) needs { marrow.Save } {
+    let eff: bool = st.peek_sticky || hold_down
+    if eff != st.peek_sent {
+        st.peek_sent = eff
+        emit_cfg(mut st, "bloodstream.peek", bool_str(eff))
+    }
+}
+
+/// Sets sticky vanilla peek from the UI and syncs `bloodstream.peek`.
+pub fn set_peek_sticky(mut st: BloodstreamModState, on: bool, hold_down: bool) needs { marrow.Save } {
+    st.peek_sticky = on
+    sync_peek(mut st, hold_down)
+}
+
+/// Sets `bloodstream.time_override` (`-1` for live, or `0..24000` ticks).
+pub fn set_time_override(mut st: BloodstreamModState, ticks: f32) needs { marrow.Save } {
+    if !std.f32.is_finite(ticks) || ticks < 0.0f32 {
+        if st.time_override >= 0.0f32 {
+            st.time_override = -1.0f32
+            emit_cfg(mut st, "bloodstream.time_override", "-1")
+        }
+        return
+    }
+    let c: f32 = std.f32.floor(std.num.clamp(ticks, 0.0f32, 24000.0f32) + 0.5f32)
+    if st.time_override < 0.0f32 || std.f32.abs(c - st.time_override) >= 0.5f32 {
+        st.time_override = c
+        emit_cfg(mut st, "bloodstream.time_override", fmt_round_u64(c))
+    }
+}
+
+/// Sets `bloodstream.weather_override` (`-1` for live, or `0.0..1.0`).
+pub fn set_weather_override(mut st: BloodstreamModState, level: f32) needs { marrow.Save } {
+    if !std.f32.is_finite(level) || level < 0.0f32 {
+        if st.weather_override >= 0.0f32 {
+            st.weather_override = -1.0f32
+            emit_cfg(mut st, "bloodstream.weather_override", "-1")
+        }
+        return
+    }
+    let c: f32 = std.num.clamp(level, 0.0f32, 1.0f32)
+    if st.weather_override < 0.0f32 || std.f32.abs(c - st.weather_override) > 0.0005f32 {
+        st.weather_override = c
+        emit_cfg(mut st, "bloodstream.weather_override", fmt_f32_2(c))
+    }
+}
+
+/// Opens or closes the drawer, reverting any preview on close and emitting `bloodstream.drawer_open`.
+pub fn set_drawer_open(mut st: BloodstreamModState, open: bool) needs { marrow.Save, marrow.Ui } {
+    if st.drawer_open == open {
+        return
+    }
+    st.drawer_open = open
+    if open {
+        st.poll_tick_accum = 0u32
+        poll_live_host_stats(mut st, true)
+    } else {
+        if st.search_focused {
+            st.search_focused = false
+            marrow.Ui.set_focus(0u64)
+        }
+        st.split_dragging = false
+        revert_preview(mut st)
+    }
+    emit_cfg(mut st, "bloodstream.drawer_open", bool_str(open))
+}
+
+/// Cycles to the previous (`delta < 0`) or next (`delta >= 0`) Signature Shader (`31..44`)
+/// and triggers the 1.8 s top-center Jade-style toast.
+pub fn cycle_signature_pack(mut st: BloodstreamModState, delta: i32) needs { marrow.Save } {
+    let lo: u32 = if gpu.PACK_COUNT > SIGNATURE_START { SIGNATURE_START } else { 1u32 }
+    let hi: u32 = gpu.PACK_COUNT
+    if hi <= lo {
+        return
+    }
+    let span: u32 = hi - lo
+    let cur_in_range: bool = st.committed.kind == .Builtin
+        && st.committed.pack_id >= lo
+        && st.committed.pack_id < hi
+    let next_id: u32 = if !cur_in_range {
+        if delta < 0i32 { hi - 1u32 } else { lo }
+    } else {
+        let rel: u32 = st.committed.pack_id - lo
+        if delta < 0i32 {
+            lo + (rel + span - 1u32) % span
+        } else {
+            lo + (rel + 1u32) % span
+        }
+    }
+    commit_selection(mut st, sel_builtin(next_id), false)
+    st.toast_title = ascii_upper(compact_pack_name(next_id))
+    st.toast_sub = pack_tagline(next_id)
+    st.toast_timer = TOAST_DURATION_SEC
+}
+
+/// Polls host-published `bloodstream.gpu_stats` (and optionally `looks_list`/`zips_list`),
+/// reparsing only when the raw string changed.
+pub fn poll_live_host_stats(mut st: BloodstreamModState, include_lists: bool) needs { marrow.Save } {
+    let gs_raw: str = marrow.Save.cfg_get("bloodstream.gpu_stats", "")
+    if gs_raw != st.gpu_stats_raw {
+        st.gpu_stats = parse_gpu_stats(gs_raw)
+        st.gpu_stats_raw = move gs_raw
+    }
+    if include_lists {
+        let lk_raw: str = marrow.Save.cfg_get("bloodstream.looks_list", "")
+        if lk_raw != st.looks_raw {
+            st.looks = parse_catalog_list(lk_raw, MAX_CATALOG_ITEMS)
+            st.looks_raw = move lk_raw
+        }
+        let zp_raw: str = marrow.Save.cfg_get("bloodstream.zips_list", "")
+        if zp_raw != st.zips_raw {
+            st.zips = parse_catalog_list(zp_raw, MAX_CATALOG_ITEMS)
+            st.zips_raw = move zp_raw
+            if st.zips.is_empty() && st.filter_cat == FILTER_ZIP {
+                st.filter_cat = FILTER_ALL
+            }
+        }
+    }
+}
+
+priv fn read_knob_cfg(name: str, fallback: f32, lo: f32, hi: f32) -> f32 needs { marrow.Save } {
+    let raw: str = marrow.Save.cfg_get("bloodstream.knob.${name}", "")
+    if raw.is_empty() { fallback } else { parse_f32_clamped(raw, fallback, lo, hi) }
+}
+
+priv fn read_fx_cfg(name: str, fallback: bool) -> bool needs { marrow.Save } {
+    let raw: str = marrow.Save.cfg_get("bloodstream.fx.${name}", "")
+    if raw.is_empty() { fallback } else { parse_bool_cfg(raw, fallback) }
+}
+
+/// Synchronizes all `bloodstream.*` config keys and `hud.hidden` from the host into `st`
+/// without emitting any `cfg_set` writes.
+pub fn load_config_from_host(mut st: BloodstreamModState) needs { marrow.Core, marrow.Save } {
+    st.hud_hidden = parse_bool_cfg(marrow.Core.cfg_get_str(HUD_HIDDEN_CFG_KEY, "false"), false)
+    st.enabled = parse_bool_cfg(marrow.Save.cfg_get("bloodstream.enabled", ""), true)
+    st.v2_host = parse_bool_cfg(marrow.Save.cfg_get("bloodstream.v2_host", ""), false)
+
+    // Lists and GPU stats first so numeric/slug selections resolve against current entries.
+    poll_live_host_stats(mut st, true)
+
+    // Selection: honor explicit `source_kind` / `look` / `zip_pack` / `pack`.
+    let kind_raw: str = marrow.Save.cfg_get("bloodstream.source_kind", "").trim()
+    let look_raw: str = marrow.Save.cfg_get("bloodstream.look", "").trim()
+    let zip_raw: str = marrow.Save.cfg_get("bloodstream.zip_pack", "").trim()
+    let pack_raw: str = marrow.Save.cfg_get("bloodstream.pack", "").trim()
+
+    let resolved: Option<PackSelection> = if eq_ascii_ci(kind_raw, "look") && !look_raw.is_empty() && !has_ascii_ctrl(look_raw) {
+        let slot: u32 = find_catalog_idx(st.looks.view_of(), look_raw) ?? 0u32
+        .Some(sel_look(slot, look_raw))
+    } else if eq_ascii_ci(kind_raw, "zip") && !zip_raw.is_empty() && !has_ascii_ctrl(zip_raw) {
+        let slot: u32 = find_catalog_idx(st.zips.view_of(), zip_raw) ?? 0u32
+        .Some(sel_zip(slot, zip_raw))
+    } else if !look_raw.is_empty() && !has_ascii_ctrl(look_raw) && !eq_ascii_ci(kind_raw, "builtin") && !eq_ascii_ci(kind_raw, "zip") {
+        let slot: u32 = find_catalog_idx(st.looks.view_of(), look_raw) ?? 0u32
+        .Some(sel_look(slot, look_raw))
+    } else if !pack_raw.is_empty() {
+        parse_pack_cfg(pack_raw, st.looks.view_of(), st.zips.view_of())
+    } else if !zip_raw.is_empty() && !has_ascii_ctrl(zip_raw) {
+        let slot: u32 = find_catalog_idx(st.zips.view_of(), zip_raw) ?? 0u32
+        .Some(sel_zip(slot, zip_raw))
+    } else {
+        .None
+    }
+    if resolved is .Some(sel) {
+        st.committed = sel_clone(sel)
+        st.active = move sel
+        st.preview_active = false
+        st.hover_key = ""
+        st.hover_dwell_sec = 0.0f32
+    }
+
+    let prof_raw: str = marrow.Save.cfg_get("bloodstream.profile", "")
+    if parse_profile(prof_raw) is .Some(p) {
+        st.profile = p
+    }
+
+    let open_raw: str = marrow.Save.cfg_get("bloodstream.drawer_open", "")
+    if !open_raw.is_empty() {
+        let want_open: bool = parse_bool_cfg(open_raw, st.drawer_open)
+        st.drawer_open = want_open
+        if !want_open {
+            st.search_focused = false
+            st.split_dragging = false
+        }
+    }
+
+    let split_raw: str = marrow.Save.cfg_get("bloodstream.split", "")
+    if !split_raw.is_empty() {
+        st.split = parse_bool_cfg(split_raw, st.split)
+        if !st.split {
+            st.split_dragging = false
+        }
+    }
+    let sp_raw: str = marrow.Save.cfg_get("bloodstream.split_pos", "")
+    if !sp_raw.is_empty() {
+        st.split_pos = parse_f32_clamped(sp_raw, st.split_pos, SPLIT_POS_MIN, SPLIT_POS_MAX)
+    }
+
+    let peek_raw: str = marrow.Save.cfg_get("bloodstream.peek", "")
+    if !peek_raw.is_empty() {
+        let pk: bool = parse_bool_cfg(peek_raw, st.peek_sticky)
+        st.peek_sticky = pk
+        st.peek_sent = pk
+    }
+
+    let tm_raw: str = marrow.Save.cfg_get("bloodstream.trans_mode", "")
+    if parse_u32_strict(tm_raw) is .Some(tm) {
+        if tm < TRANS_COUNT.to_u32() {
+            st.trans_mode = tm.to_u8()
+        }
+    }
+    let tms_raw: str = marrow.Save.cfg_get("bloodstream.trans_ms", "")
+    if !tms_raw.is_empty() {
+        st.trans_ms = parse_f32_clamped(tms_raw, st.trans_ms, 150.0f32, 900.0f32)
+    }
+
+    let tov_raw: str = marrow.Save.cfg_get("bloodstream.time_override", "")
+    if !tov_raw.is_empty() {
+        let tv: f32 = parse_f32_clamped(tov_raw, st.time_override, -1.0f32, 24000.0f32)
+        st.time_override = if tv < 0.0f32 { -1.0f32 } else { tv }
+    }
+    let wov_raw: str = marrow.Save.cfg_get("bloodstream.weather_override", "")
+    if !wov_raw.is_empty() {
+        let wv: f32 = parse_f32_clamped(wov_raw, st.weather_override, -1.0f32, 1.0f32)
+        st.weather_override = if wv < 0.0f32 { -1.0f32 } else { wv }
+    }
+
+    let def_k: KnobState = KnobState.defaults()
+    let reset_raw: str = marrow.Save.cfg_get("bloodstream.reset_knobs", "").trim()
+    if reset_raw == "1" || eq_ascii_ci(reset_raw, "true") {
+        st.knobs = def_k
+    } else {
+        st.knobs = KnobState {
+            exposure: read_knob_cfg("exposure", def_k.exposure, 0.25f32, 3.0f32)
+            contrast: read_knob_cfg("contrast", def_k.contrast, 0.5f32, 2.0f32)
+            saturation: read_knob_cfg("saturation", def_k.saturation, 0.0f32, 2.5f32)
+            warmth: read_knob_cfg("warmth", def_k.warmth, -0.8f32, 0.8f32)
+            bloom: read_knob_cfg("bloom", def_k.bloom, 0.0f32, 3.0f32)
+            shadows: read_knob_cfg("shadows", def_k.shadows, 0.0f32, 2.0f32)
+            ao: read_knob_cfg("ao", def_k.ao, 0.0f32, 2.5f32)
+            emissive: read_knob_cfg("emissive", def_k.emissive, 0.0f32, 3.0f32)
+            colored_light: read_knob_cfg("colored_light", def_k.colored_light, 0.0f32, 3.0f32)
+            fog: read_knob_cfg("fog", def_k.fog, 0.0f32, 3.0f32)
+            godrays: read_knob_cfg("godrays", def_k.godrays, 0.0f32, 3.0f32)
+            clouds: read_knob_cfg("clouds", def_k.clouds, 0.0f32, 2.5f32)
+            water_waves: read_knob_cfg("water_waves", def_k.water_waves, 0.0f32, 2.5f32)
+            wind: read_knob_cfg("wind", def_k.wind, 0.0f32, 2.5f32)
+            sharpen: read_knob_cfg("sharpen", def_k.sharpen, 0.0f32, 2.0f32)
+            wetness: read_knob_cfg("wetness", def_k.wetness, -1.0f32, 1.0f32)
+            aurora: read_knob_cfg("aurora", def_k.aurora, -1.0f32, 2.0f32)
+            outline: read_knob_cfg("outline", def_k.outline, -1.0f32, 2.0f32)
+            halation: read_knob_cfg("halation", def_k.halation, -1.0f32, 2.0f32)
+            grain: read_knob_cfg("grain", def_k.grain, -1.0f32, 2.0f32)
+            dof_focus: read_knob_cfg("dof_focus", def_k.dof_focus, 0.5f32, 200.0f32)
+            dof_aperture: read_knob_cfg("dof_aperture", def_k.dof_aperture, 0.0f32, 1.0f32)
+        }
+    }
+
+    let def_f: FxState = FxState.defaults()
+    st.fx = FxState {
+        shadows: read_fx_cfg("shadows", def_f.shadows)
+        shadow_cache: read_fx_cfg("shadow_cache", def_f.shadow_cache)
+        gi: read_fx_cfg("gi", def_f.gi)
+        ssr: read_fx_cfg("ssr", def_f.ssr)
+        clouds: read_fx_cfg("clouds", def_f.clouds)
+        godrays: read_fx_cfg("godrays", def_f.godrays)
+        colored_light: read_fx_cfg("colored_light", def_f.colored_light)
+        pbr: read_fx_cfg("pbr", def_f.pbr)
+        waving: read_fx_cfg("waving", def_f.waving)
+        puddles: read_fx_cfg("puddles", def_f.puddles)
+        bloom: read_fx_cfg("bloom", def_f.bloom)
+        auto_exposure: read_fx_cfg("auto_exposure", def_f.auto_exposure)
+        taa: read_fx_cfg("taa", def_f.taa)
+        lens_flare: read_fx_cfg("lens_flare", def_f.lens_flare)
+        motion_blur: read_fx_cfg("motion_blur", def_f.motion_blur)
+        vignette: read_fx_cfg("vignette", def_f.vignette)
+        hover_preview: read_fx_cfg("hover_preview", def_f.hover_preview)
+        dof: read_fx_cfg("dof", def_f.dof)
+        profiler_hud: read_fx_cfg("profiler_hud", def_f.profiler_hud)
+    }
+}
