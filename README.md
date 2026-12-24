@@ -2,7 +2,7 @@
 
 The first-party shader mod for [Marrow](https://github.com/MarrowMC/marrow), written in Blood, for Minecraft 26.4.1.
 
-It is a thin mod. The shader engine is part of Marrow: the 30 built-in presets, the compiler for OptiFine and Iris `.zip` packs, everything that draws, while this mod owns the SDK v3 hooks, shader settings sync, and status plate (`26.4.1` `Renderpearl` / `MRHI` parity in progress). [`docs/design.md`](docs/design.md) says who does what.
+It is a thin mod. The shader engine is part of Marrow: the 30 built-in presets, the compiler for OptiFine and Iris `.zip` packs, and the renderer. This mod owns the SDK v3 hooks, shader settings sync, and status plate (built-in Look grading runs on `26.4.1` `Renderpearl`; full multi-pass shaderpack parity is in progress). [`docs/design.md`](docs/design.md) says who does what.
 
 The mod was developed inside Marrow. Its full history from there, 78 commits, is on the branch [`marrow-history`](https://github.com/MarrowMC/bloodstream/tree/marrow-history). The tests of the shader engine stayed in Marrow, next to the engine.
 
