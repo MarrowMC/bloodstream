@@ -1607,7 +1607,7 @@ pub fn render_hud_state(mut st: BloodstreamModState) needs { marrow.Core, marrow
     }
     if st.drawer_open {
         let peek_held: bool = !st.search_focused
-            && marrow.Input.key_down(marrow.KEY_BACKSLASH)
+            && marrow.Input.keybind_down(keybind_id_hash(KEYBIND_PEEK_VANILLA))
             && !marrow.Ui.gui_screen_open()
         render_drawer(mut st, dr, vp_w, vp_h, dt, peek_held)
     }

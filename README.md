@@ -6,6 +6,8 @@ Bloodstream is a thin SDK v3 mod. The shader engine, 14 original Signature Shade
 
 ## In-game controls
 
+All hotkeys below (except `Esc`) are registered in Minecraft's **Options -> Controls -> Key Binds** under **Bloodstream** and can be rebound. Defaults:
+
 - `B`: toggle the right-docked unpaused shader drawer (`Packs`, `Tune`, `FX`, `Photo`, `Perf`).
 - `Esc`: clear search focus first, then close the drawer and revert any hover preview.
 - `V`: toggle the live vanilla split-screen wipe (drag the divider directly while the drawer is open).

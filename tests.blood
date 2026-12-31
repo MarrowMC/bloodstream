@@ -18,6 +18,20 @@ priv fn t_set_vp(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, w: i32, 
     })
 }
 
+priv fn t_tap_kb(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, id: str) {
+    let h: u64 = keybind_id_hash(id)
+    std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
+        marrow.sim_tap_keybind(mut s, h)
+    })
+}
+
+priv fn t_set_kb(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, id: str, down: bool) {
+    let h: u64 = keybind_id_hash(id)
+    std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
+        marrow.sim_set_keybind(mut s, h, down)
+    })
+}
+
 priv fn t_set_cfg(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>, k: str, v: str) {
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
         s.config.insert(k.clone(), v.clone())
@@ -229,7 +243,7 @@ test "zero-arg SDK v3 lifecycle hooks anchor, isolate, survive foreign handle, a
     }
 
     // Open drawer in sim_a only; sim_b remains closed.
-    marrow.sim_tap_key(sim_a, marrow.KEY_B)
+    t_tap_kb(sim_a, KEYBIND_TOGGLE_DRAWER)
     provide { marrow.SimHost(sim_a) } {
         let _ = on_client_tick()
         let sa: BloodstreamSnapshot = live_snapshot()
@@ -262,22 +276,22 @@ test "hotkeys B, Esc, V, backslash hold-to-peek, and [ ] cycle with guards and t
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
         s.gui_screen_open = true
     })
-    marrow.sim_tap_key(sim, marrow.KEY_B)
-    marrow.sim_tap_key(sim, marrow.KEY_V)
-    marrow.sim_tap_key(sim, KEY_RIGHT_BRACKET)
-    marrow.sim_set_key(sim, marrow.KEY_BACKSLASH, true)
+    t_tap_kb(sim, KEYBIND_TOGGLE_DRAWER)
+    t_tap_kb(sim, KEYBIND_TOGGLE_SPLIT)
+    t_tap_kb(sim, KEYBIND_NEXT_SHADER)
+    t_set_kb(sim, KEYBIND_PEEK_VANILLA, true)
     provide { marrow.SimHost(sim) } { let _ = client_tick_state(mut st) }
     assert !st.drawer_open && !st.split && !st.peek_sent && st.active.pack_id == 0u32 && st.cfg_writes == 0u64
 
     // Clear vanilla screen and release backslash.
-    marrow.sim_set_key(sim, marrow.KEY_BACKSLASH, false)
+    t_set_kb(sim, KEYBIND_PEEK_VANILLA, false)
     marrow.sim_advance_frame(sim)
     std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut s: marrow.SimState| {
         s.gui_screen_open = false
     })
 
     // 2. B opens drawer and does not double-toggle on same-tick repeat.
-    marrow.sim_tap_key(sim, marrow.KEY_B)
+    t_tap_kb(sim, KEYBIND_TOGGLE_DRAWER)
     provide { marrow.SimHost(sim) } {
         let _ = client_tick_state(mut st)
         let _ = client_tick_state(mut st)
@@ -292,14 +306,14 @@ test "hotkeys B, Esc, V, backslash hold-to-peek, and [ ] cycle with guards and t
     assert st.search_focused
 
     marrow.sim_advance_frame(sim)
-    marrow.sim_tap_key(sim, marrow.KEY_B)
-    marrow.sim_tap_key(sim, marrow.KEY_V)
-    marrow.sim_tap_key(sim, KEY_RIGHT_BRACKET)
-    marrow.sim_set_key(sim, marrow.KEY_BACKSLASH, true)
+    t_tap_kb(sim, KEYBIND_TOGGLE_DRAWER)
+    t_tap_kb(sim, KEYBIND_TOGGLE_SPLIT)
+    t_tap_kb(sim, KEYBIND_NEXT_SHADER)
+    t_set_kb(sim, KEYBIND_PEEK_VANILLA, true)
     provide { marrow.SimHost(sim) } { let _ = client_tick_state(mut st) }
     assert st.drawer_open && st.search_focused && !st.split && !st.peek_sent && st.active.pack_id == 0u32
 
-    marrow.sim_set_key(sim, marrow.KEY_BACKSLASH, false)
+    t_set_kb(sim, KEYBIND_PEEK_VANILLA, false)
     marrow.sim_advance_frame(sim)
     marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
     provide { marrow.SimHost(sim) } {
@@ -317,18 +331,18 @@ test "hotkeys B, Esc, V, backslash hold-to-peek, and [ ] cycle with guards and t
 
     // 4. V toggles split-screen.
     marrow.sim_advance_frame(sim)
-    marrow.sim_tap_key(sim, marrow.KEY_V)
+    t_tap_kb(sim, KEYBIND_TOGGLE_SPLIT)
     provide { marrow.SimHost(sim) } { let _ = client_tick_state(mut st) }
     assert st.split && t_get_cfg(sim, "bloodstream.split") == "true"
 
     marrow.sim_advance_frame(sim)
-    marrow.sim_tap_key(sim, marrow.KEY_V)
+    t_tap_kb(sim, KEYBIND_TOGGLE_SPLIT)
     provide { marrow.SimHost(sim) } { let _ = client_tick_state(mut st) }
     assert !st.split && t_get_cfg(sim, "bloodstream.split") == "false"
 
     // 5. Backslash hold-to-peek interacts cleanly with sticky peek and avoids duplicate writes.
     marrow.sim_advance_frame(sim)
-    marrow.sim_set_key(sim, marrow.KEY_BACKSLASH, true)
+    t_set_kb(sim, KEYBIND_PEEK_VANILLA, true)
     provide { marrow.SimHost(sim) } { frame_begin_state(mut st) }
     assert st.peek_sent && t_get_cfg(sim, "bloodstream.peek") == "true"
     let w_before: u64 = st.cfg_writes
@@ -337,7 +351,7 @@ test "hotkeys B, Esc, V, backslash hold-to-peek, and [ ] cycle with guards and t
 
     // Enable sticky peek, release backslash -> remains peeking until sticky cleared.
     provide { marrow.SimHost(sim) } { set_peek_sticky(mut st, true, true) }
-    marrow.sim_set_key(sim, marrow.KEY_BACKSLASH, false)
+    t_set_kb(sim, KEYBIND_PEEK_VANILLA, false)
     marrow.sim_advance_frame(sim)
     provide { marrow.SimHost(sim) } { frame_begin_state(mut st) }
     assert st.peek_sent && t_get_cfg(sim, "bloodstream.peek") == "true"
@@ -348,7 +362,7 @@ test "hotkeys B, Esc, V, backslash hold-to-peek, and [ ] cycle with guards and t
     let exp_first: u32 = if gpu.PACK_COUNT > SIGNATURE_START { SIGNATURE_START } else { 1u32 }
     let exp_last: u32 = gpu.PACK_COUNT - 1u32
     marrow.sim_advance_frame(sim)
-    marrow.sim_tap_key(sim, KEY_RIGHT_BRACKET)
+    t_tap_kb(sim, KEYBIND_NEXT_SHADER)
     provide { marrow.SimHost(sim) } { let _ = client_tick_state(mut st) }
     assert st.active.pack_id == exp_first
     assert t_get_cfg(sim, "bloodstream.pack") == "${exp_first}"
@@ -366,7 +380,7 @@ test "hotkeys B, Esc, V, backslash hold-to-peek, and [ ] cycle with guards and t
 
     // Wrap backward with [ to last Signature shader.
     marrow.sim_advance_frame(sim)
-    marrow.sim_tap_key(sim, KEY_LEFT_BRACKET)
+    t_tap_kb(sim, KEYBIND_PREV_SHADER)
     provide { marrow.SimHost(sim) } { let _ = client_tick_state(mut st) }
     assert st.active.pack_id == exp_last
 
@@ -376,6 +390,59 @@ test "hotkeys B, Esc, V, backslash hold-to-peek, and [ ] cycle with guards and t
     provide { marrow.SimHost(sim) } { render_hud_state(mut st) }
     assert st.toast_timer == 0.0f32
     t_assert_zero_draws(sim)
+}
+
+test "registered keybinds are distinct and ignore raw default key codes when rebound or unbound" {
+    let ids: [str; 5] = [
+        KEYBIND_TOGGLE_DRAWER,
+        KEYBIND_TOGGLE_SPLIT,
+        KEYBIND_PEEK_VANILLA,
+        KEYBIND_PREV_SHADER,
+        KEYBIND_NEXT_SHADER,
+    ]
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let hi: u64 = keybind_id_hash(ids[i])
+        assert hi != 0u64
+        let j: u64 = i + 1u64
+        while j < 5u64 {
+            assert hi != keybind_id_hash(ids[j])
+            j += 1u64
+        }
+        i += 1u64
+    }
+
+    let sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>> = marrow.sim_new()
+    defer marrow.sim_close(move sim)
+    t_set_vp(sim, 960i32, 540i32)
+
+    let st: BloodstreamModState = BloodstreamModState.new()
+    provide { marrow.SimHost(sim) } { init_state(mut st) }
+
+    // Pressing raw default GLFW keys without triggering the registered keybinds must do nothing,
+    // so rebinding or unbinding in Controls -> Key Binds is always respected.
+    marrow.sim_tap_key(sim, marrow.KEY_B)
+    marrow.sim_tap_key(sim, marrow.KEY_V)
+    marrow.sim_tap_key(sim, KEY_LEFT_BRACKET)
+    marrow.sim_tap_key(sim, KEY_RIGHT_BRACKET)
+    marrow.sim_set_key(sim, marrow.KEY_BACKSLASH, true)
+    provide { marrow.SimHost(sim) } {
+        frame_begin_state(mut st)
+        let _ = client_tick_state(mut st)
+    }
+    assert !st.drawer_open && !st.split && !st.peek_sent && st.active.pack_id == 0u32 && st.cfg_writes == 0u64
+    marrow.sim_set_key(sim, marrow.KEY_BACKSLASH, false)
+
+    // Triggering the registered toggle_drawer keybind opens and closes the drawer (and Esc still closes it).
+    marrow.sim_advance_frame(sim)
+    t_tap_kb(sim, KEYBIND_TOGGLE_DRAWER)
+    provide { marrow.SimHost(sim) } { let _ = client_tick_state(mut st) }
+    assert st.drawer_open
+
+    marrow.sim_advance_frame(sim)
+    t_tap_kb(sim, KEYBIND_TOGGLE_DRAWER)
+    provide { marrow.SimHost(sim) } { let _ = client_tick_state(mut st) }
+    assert !st.drawer_open
 }
 
 test "parsers and formatters handle valid, Metal -1, and malformed inputs safely" {

@@ -87,6 +87,23 @@ pub const KEY_LEFT_BRACKET: u32 = 91u32
 /// GLFW-compatible key code for `]` (next Signature shader).
 pub const KEY_RIGHT_BRACKET: u32 = 93u32
 
+/// Registered keybind ID for toggling the shader drawer (default `B`).
+pub const KEYBIND_TOGGLE_DRAWER: str = "bloodstream:toggle_drawer"
+/// Registered keybind ID for toggling the vanilla split-screen wipe (default `V`).
+pub const KEYBIND_TOGGLE_SPLIT: str = "bloodstream:toggle_split"
+/// Registered keybind ID for holding to peek vanilla rendering (default `\`).
+pub const KEYBIND_PEEK_VANILLA: str = "bloodstream:peek_vanilla"
+/// Registered keybind ID for cycling to the previous Signature Shader (default `[`).
+pub const KEYBIND_PREV_SHADER: str = "bloodstream:prev_shader"
+/// Registered keybind ID for cycling to the next Signature Shader (default `]`).
+pub const KEYBIND_NEXT_SHADER: str = "bloodstream:next_shader"
+
+/// Returns the `TBL_KEYBIND` lookup hash (`xxh64(id, 0)`) used by `marrow.Input.keybind_*`.
+@budget(max_heap_allocs: 0)
+pub fn keybind_id_hash(id: str) -> u64 {
+    std.hash.xxh64(id, 0u64)
+}
+
 /// Expected comma-separated integer count in `bloodstream.gpu_stats`.
 pub const GPU_STATS_FIELD_COUNT: u64 = 17u64
 /// Number of tracked per-pass GPU timing entries in `GpuStats`.
