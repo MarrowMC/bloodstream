@@ -101,11 +101,12 @@ pub fn resize_state(mut st: BloodstreamModState) needs { marrow.Ui } {
 }
 
 /// Advances frame counter, updates smoothed FPS/frame-time, and applies instant
-/// level-triggered `\` hold-to-peek. Zero allocations and zero `cfg_set` calls when idle.
+/// level-triggered hold-to-peek (`bloodstream:peek_vanilla`, default `\`).
+/// Zero allocations and zero `cfg_set` calls when idle.
 pub fn frame_begin_state(mut st: BloodstreamModState) needs { marrow.Core, marrow.Input, marrow.Ui, marrow.Save } {
     st.frame_count += 1u64
     update_frame_timing(mut st, marrow.Core.dt())
-    let bs_down: bool = marrow.Input.key_down(marrow.KEY_BACKSLASH)
+    let bs_down: bool = marrow.Input.keybind_down(keybind_id_hash(KEYBIND_PEEK_VANILLA))
     let hold_peek: bool = if bs_down && !st.search_focused {
         !marrow.Ui.gui_screen_open()
     } else {
@@ -121,15 +122,21 @@ pub fn world_post_state(mut st: BloodstreamModState) -> u64 {
     st.world_posts
 }
 
-/// Handles hotkeys (`B`, `Esc`, `V`, `\`, `[`, `]`) and lazily polls `bloodstream.gpu_stats`
-/// only while `drawer_open || fx.profiler_hud`. Zero allocations and zero `cfg_set` when idle.
+/// Handles registered keybinds (defaults `B`, `V`, `\`, `[`, `]`) plus `Esc` and lazily polls
+/// `bloodstream.gpu_stats` only while `drawer_open || fx.profiler_hud`. Zero allocations and zero `cfg_set` when idle.
 pub fn client_tick_state(mut st: BloodstreamModState) -> u64 needs { marrow.Core, marrow.Input, marrow.Ui, marrow.Save } {
     let tick: u64 = marrow.Core.tick()
     let fc: u64 = st.frame_count
 
+    let kb_drawer: u64 = keybind_id_hash(KEYBIND_TOGGLE_DRAWER)
+    let kb_split: u64 = keybind_id_hash(KEYBIND_TOGGLE_SPLIT)
+    let kb_prev: u64 = keybind_id_hash(KEYBIND_PREV_SHADER)
+    let kb_next: u64 = keybind_id_hash(KEYBIND_NEXT_SHADER)
+    let kb_peek: u64 = keybind_id_hash(KEYBIND_PEEK_VANILLA)
+
     let b_tapped: bool = consume_key_press(
-        marrow.Input.key_down(marrow.KEY_B),
-        marrow.Input.key_just_pressed(marrow.KEY_B),
+        marrow.Input.keybind_down(kb_drawer),
+        marrow.Input.keybind_just_pressed(kb_drawer),
         tick,
         fc,
         mut st.key_b,
@@ -142,27 +149,27 @@ pub fn client_tick_state(mut st: BloodstreamModState) -> u64 needs { marrow.Core
         mut st.key_esc,
     )
     let v_tapped: bool = consume_key_press(
-        marrow.Input.key_down(marrow.KEY_V),
-        marrow.Input.key_just_pressed(marrow.KEY_V),
+        marrow.Input.keybind_down(kb_split),
+        marrow.Input.keybind_just_pressed(kb_split),
         tick,
         fc,
         mut st.key_v,
     )
     let lbr_tapped: bool = consume_key_press(
-        marrow.Input.key_down(KEY_LEFT_BRACKET),
-        marrow.Input.key_just_pressed(KEY_LEFT_BRACKET),
+        marrow.Input.keybind_down(kb_prev),
+        marrow.Input.keybind_just_pressed(kb_prev),
         tick,
         fc,
         mut st.key_lbr,
     )
     let rbr_tapped: bool = consume_key_press(
-        marrow.Input.key_down(KEY_RIGHT_BRACKET),
-        marrow.Input.key_just_pressed(KEY_RIGHT_BRACKET),
+        marrow.Input.keybind_down(kb_next),
+        marrow.Input.keybind_just_pressed(kb_next),
         tick,
         fc,
         mut st.key_rbr,
     )
-    let bs_down: bool = marrow.Input.key_down(marrow.KEY_BACKSLASH)
+    let bs_down: bool = marrow.Input.keybind_down(kb_peek)
 
     let any_key: bool = b_tapped || esc_tapped || v_tapped || lbr_tapped || rbr_tapped || bs_down
     let screen_open: bool = if any_key { marrow.Ui.gui_screen_open() } else { false }

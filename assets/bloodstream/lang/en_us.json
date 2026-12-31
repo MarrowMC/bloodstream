@@ -1,0 +1,8 @@
+{
+  "key.category.bloodstream.main": "Bloodstream",
+  "key.bloodstream.toggle_drawer": "Toggle Shader Drawer",
+  "key.bloodstream.toggle_split": "Toggle Split-Screen",
+  "key.bloodstream.peek_vanilla": "Peek Vanilla (Hold)",
+  "key.bloodstream.prev_shader": "Previous Shader",
+  "key.bloodstream.next_shader": "Next Shader"
+}
